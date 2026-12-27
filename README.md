@@ -10,8 +10,10 @@ It runs on your computer and opens the conversations you already have. No API ke
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 20 or later. Download or clone this repository, then run this in its folder:
+You need [Node.js](https://nodejs.org) 20 or later. Then:
 
+    git clone https://github.com/devacse/claude-context-debug.git
+    cd claude-context-debug
     node server.mjs
 
 Open http://127.0.0.1:4477. To look around with made-up conversations first:
