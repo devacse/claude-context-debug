@@ -1,6 +1,7 @@
 import { ArrowRight, FolderOpen, TriangleAlert, Undo2 } from 'lucide-react';
 import { saving } from '@lib/saving.mjs';
-import { cn, compact, many, n, pct, usd, when } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { compact, many, n, pct, usd, when } from '@/lib/format.js';
 import { open, openFolder, proposeChange, set, undoChange, useS } from '@/lib/store.js';
 import { Button, Card, Empty, Hint } from '@/ui';
 import { Meter, Trend, useSize } from '@/ui/charts.jsx';

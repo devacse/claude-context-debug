@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { cn, compact, n, usd } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { compact, n, usd } from '@/lib/format.js';
 import { squarify, ticks } from '@/lib/math.js';
 
 export function useSize() {

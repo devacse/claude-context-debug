@@ -1,6 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useMemo, useRef } from 'react';
-import { brief, CAUSES, clock, cn, delta, n, pct, usd } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { brief, CAUSES, clock, delta, n, pct, usd } from '@/lib/format.js';
 import { keys } from '@/lib/keys.js';
 import { open, seek, set, useS } from '@/lib/store.js';
 import { Badge } from '@/ui';

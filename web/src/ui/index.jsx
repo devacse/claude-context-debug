@@ -3,7 +3,7 @@ import { cva } from 'class-variance-authority';
 import { Accordion as A, Checkbox as C, Dialog as D, Popover as P, Tabs as T, Tooltip as Tip } from 'radix-ui';
 import { Check, ChevronDown, Copy, Minus } from 'lucide-react';
 import { useState } from 'react';
-import { cn } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
 
 const button = cva(
   'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap outline-none transition-colors duration-150 pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus-visible:ring-2 focus-visible:ring-brand/50 disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:shrink-0',

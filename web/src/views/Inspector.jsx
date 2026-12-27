@@ -1,6 +1,7 @@
 import { GitCompare, Pencil, Trash2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { CAUSES, cn, keyOf, labelOf, many, n, pct, slash, toolName, usd, verdict, when } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { CAUSES, keyOf, labelOf, many, n, pct, slash, toolName, usd, verdict, when } from '@/lib/format.js';
 import { currentProblem } from '@/lib/problems.js';
 import { api, editable, set, show, stage, toggle, useS } from '@/lib/store.js';
 import { Badge, Button, Card, Code, Diff, Dot, Kbd, Segment } from '@/ui';

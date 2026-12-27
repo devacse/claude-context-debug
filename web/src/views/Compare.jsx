@@ -1,6 +1,7 @@
 import { ArrowRight, Pin } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { brief, CAUSES, cn, compact, delta, labelOf, n, toolName, verdict } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { brief, CAUSES, compact, delta, labelOf, n, toolName, verdict } from '@/lib/format.js';
 import { baseOf, look, set, setBase, useS } from '@/lib/store.js';
 import { Button, Card, Dot, Empty } from '@/ui';
 import { PrefixChart, useSize } from '@/ui/charts.jsx';

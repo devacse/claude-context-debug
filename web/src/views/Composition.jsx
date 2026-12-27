@@ -1,7 +1,8 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Pencil, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
-import { brief, cn, compact, keyOf, labelOf, many, n, nameOf, same, tileName, usd } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { brief, compact, keyOf, labelOf, many, n, nameOf, same, tileName, usd } from '@/lib/format.js';
 import { keys } from '@/lib/keys.js';
 import { isNew, look, seek, set, toggle, toggleAll, useS } from '@/lib/store.js';
 import { Button, Checkbox, Dot, Empty, Input } from '@/ui';

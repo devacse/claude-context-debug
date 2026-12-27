@@ -1,6 +1,7 @@
 import { Radio, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { cn, compact, many, n, pct, slash, when } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { compact, many, n, pct, slash, when } from '@/lib/format.js';
 import { api, open, runCapture, useS } from '@/lib/store.js';
 import { Button, Code, Empty, Input, Segment } from '@/ui';
 import { Split } from '@/ui/split.jsx';

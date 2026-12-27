@@ -1,6 +1,7 @@
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { useState } from 'react';
-import { cn, many, n, pct, usd, when } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { many, n, pct, usd, when } from '@/lib/format.js';
 import { post, proposeChange } from '@/lib/store.js';
 import { Accordion, Badge, Button, Card, Diff, Fold, Modal } from '@/ui';
 

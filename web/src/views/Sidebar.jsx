@@ -1,7 +1,8 @@
 import { Command } from 'cmdk';
 import { ArrowDown, ArrowUp, ChevronRight, Folder, Folders, Search } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { cn, compact, n, when } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { compact, n, when } from '@/lib/format.js';
 import { arrange, dayOf, SORTS, sortsFor } from '@/lib/listing.js';
 import { open, openFolder, set, setGroup, setOrder, useS } from '@/lib/store.js';
 import { Hint, Input, Modal, Segment } from '@/ui';

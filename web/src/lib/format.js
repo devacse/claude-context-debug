@@ -1,9 +1,6 @@
-import { clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
 export { compact } from './math.js';
 import { compact } from './math.js';
 
-export const cn = (...x) => twMerge(clsx(x));
 export const n = (x) => (x == null ? '–' : Math.round(x).toLocaleString('en'));
 export const usd = (x) => (x == null ? '–' : x >= 100 ? `$${n(x)}` : x >= 0.01 ? `$${x.toFixed(2)}` : x > 0 ? '<$0.01' : '$0');
 export const pct = (x) => `${Math.round(x * 100)}%`;

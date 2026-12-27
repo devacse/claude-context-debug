@@ -1,6 +1,7 @@
 import { ArrowRight, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { cn, compact, madeFor, many, n, usd } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { compact, madeFor, many, n, usd } from '@/lib/format.js';
 import { openFolder, proposeChange, useS } from '@/lib/store.js';
 import { Accordion, Badge, Button, Card, Checkbox, Empty, Fold } from '@/ui';
 import ChangeDialog from '@/views/ChangeDialog.jsx';

@@ -18,7 +18,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CAUSES, cn, compact, keyOf, many, n, pct, usd, when } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { CAUSES, compact, keyOf, many, n, pct, usd, when } from '@/lib/format.js';
 import { onKey, SHORTCUTS } from '@/lib/keys.js';
 import { currentProblem, placesOf } from '@/lib/problems.js';
 import {

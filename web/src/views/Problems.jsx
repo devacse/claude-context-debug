@@ -1,5 +1,6 @@
 import { ArrowRight, CircleAlert, CircleCheck, GitCompare, Lightbulb } from 'lucide-react';
-import { ADVICE, cn, compact, many, n, nameOf, pct, usd, verdict, when } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { ADVICE, compact, many, n, nameOf, pct, usd, verdict, when } from '@/lib/format.js';
 import { currentProblem, placesOf } from '@/lib/problems.js';
 import { look, seek, set, show, showRemovable, useS } from '@/lib/store.js';
 import { Button, Card, Dot, Empty } from '@/ui';

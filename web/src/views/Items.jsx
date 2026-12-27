@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { because, cn, many, n, noFix, SOURCES, usd } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
+import { because, many, n, noFix, SOURCES, usd } from '@/lib/format.js';
 import { api } from '@/lib/store.js';
 import { Accordion, Badge, Checkbox, Fold, Hint } from '@/ui';
 

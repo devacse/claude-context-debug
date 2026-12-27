@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
-import { cn } from '@/lib/format.js';
+import { cn } from '@/lib/cn.js';
 
 // Two panels with a handle between them. The side with a size keeps it between visits; the other takes the rest.
 // Leave a side empty to give the other all the room.
