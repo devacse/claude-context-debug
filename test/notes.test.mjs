@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { contextView, findings } from '../lib/analyze.mjs';
 import { demoDisk, HOME, writeDemo } from '../lib/demo.mjs';
-import { isUntouched, MARK } from '../lib/edit.mjs';
+import { isUntouched, MARK, tidyCopies, writeCopy } from '../lib/edit.mjs';
 import { readNotes, saveNotes, trimmedCopy } from '../lib/notes.mjs';
 import { Session, summarizeBlocks } from '../lib/session.mjs';
 import { keyOf } from '../web/src/lib/format.js';
@@ -75,10 +77,15 @@ test('the smaller version is made once, and again only after a change', async ()
   assert.notEqual(two.file, one.file);
   // Claude Code went on in it: asking again leads back there, and nothing it wrote is lost.
   const tail = () => fs.readFileSync(two.file, 'utf8').slice(-400);
-  assert.equal(isUntouched(tail()), true);
-  assert.equal(isUntouched(tail().replace('smaller version', 'edited copy')), true);
+  const untouched = (f) => isUntouched(f, fs.statSync(f).size);
+  assert.equal(await untouched(two.file), true);
   fs.appendFileSync(two.file, '{"type":"x"}\n');
-  assert.equal(isUntouched(tail()), false);
+  assert.equal(await untouched(two.file), false);
+  // Only the unused one is deleted, and not on its first day.
+  await tidyCopies(copies);
+  assert.equal(fs.existsSync(one.file), true);
+  await tidyCopies(copies, Date.now() + 2 * 864e5);
+  assert.deepEqual([fs.existsSync(one.file), fs.existsSync(two.file)], [false, true]);
   assert.equal((await trimmedCopy(notes, copies, 'copy', file)).file, two.file);
   assert.ok(tail().endsWith('{"type":"x"}\n'));
   assert.deepEqual(fs.readFileSync(file), before); // the conversation itself is never written to
@@ -130,4 +137,39 @@ test('two different pictures are not the same result', () => {
   const digest = (data) => summarizeBlocks(shot(data), 'user')[0].digest;
   assert.notEqual(digest('AAAA'), digest('BBBB'));
   assert.equal(digest('AAAA'), digest('AAAA'));
+});
+
+test('the smaller version leaves out what a compaction already replaced, and loads the same messages', async () => {
+  const gone = [...s.rows].filter(([id]) => !s.resumable().has(id)).map(([, r]) => r);
+  assert.ok(gone.length > 10);
+  const old = gone.find((r) => r.entry?.blocks[0].type === 'tool_result');
+  const edits = [...remove(all.slice(0, 1)), { refs: [old.ref], block: 0, action: 'remove' }];
+  const { file: made, applied } = await writeCopy(s, edits, copies);
+  assert.equal(applied, 1); // the other item is no longer in the context
+  const copy = new Session(made);
+  await copy.refresh();
+  assert.equal(copy.rows.size, s.rows.size - gone.length);
+  assert.deepEqual([...copy.places().keys()].length, [...s.places().keys()].length);
+});
+test('a session that was read does not keep its texts in memory', async () => {
+  const big = path.join(root, 'big.jsonl');
+  const row = (i) => JSON.stringify({ type: 'user', uuid: `u${i}`, message: { role: 'user', content: `${i} ${'x'.repeat(1e6)}` } });
+  // Two calls made together, and their results on a line each.
+  const calls = ['a', 'b'].map((id) => ({ type: 'tool_use', id, name: 'Read', input: {} }));
+  const result = (id) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: id.repeat(2e7) }] });
+  const both = [
+    { type: 'assistant', uuid: 'c', message: { id: 'm', role: 'assistant', content: calls } },
+    ...['a', 'b'].map((id) => ({ type: 'user', uuid: id, message: result(id) })),
+  ];
+  fs.writeFileSync(big, both.map((x) => JSON.stringify(x) + '\n').join(''));
+  for (let i = 0; i < 60; i++) fs.appendFileSync(big, row(i) + '\n');
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  gc();
+  const before = process.memoryUsage().heapUsed;
+  const session = new Session(big);
+  await session.refresh();
+  gc();
+  assert.equal(session.rows.size, 63);
+  assert.ok(process.memoryUsage().heapUsed - before < 10e6);
 });

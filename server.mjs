@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { Worker } from 'node:worker_threads';
 import { capped, contextView, findings, loadout } from './lib/analyze.mjs';
 import { Capture } from './lib/capture.mjs';
@@ -18,13 +20,24 @@ import { stepsFor } from './lib/fix.mjs';
 import { fileFor, plan, preview, proposal } from './lib/plan.mjs';
 import { costliest, diagnose, PARTS, profile } from './lib/profile.mjs';
 import { agentFiles, agentMeta, agentsOf } from './lib/agents.mjs';
-import { isUntouched } from './lib/edit.mjs';
+import { isUntouched, tidyCopies } from './lib/edit.mjs';
 import { readNotes, saveNotes, trimmedCopy } from './lib/notes.mjs';
 import { canOpen, openClaude } from './lib/terminal.mjs';
 import { ALL, everywherePage, folderName, itemsFor, projectList, projectPage } from './lib/project.mjs';
 import { Session, skillLines } from './lib/session.mjs';
 import { change } from './lib/settings.mjs';
 import { tighten } from './lib/tighten.mjs';
+
+// Reading a long session makes a lot of short-lived data. Clearing it more often halves the memory used, for the same speed.
+v8.setFlagsFromString('--semi-space-growth-factor=1');
+// Node keeps memory it no longer needs until it runs short. This gives it back to the computer shortly after the work is done.
+v8.setFlagsFromString('--expose-gc');
+const collect = vm.runInNewContext('gc');
+let resting;
+const giveBack = () => {
+  clearTimeout(resting);
+  resting = setTimeout(collect, 1500).unref();
+};
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values: flags } = parseArgs({
@@ -62,7 +75,8 @@ let leftOn = false; // it was on when this tool started, so the last run did not
 
 const known = new Map(); // id -> { file, mtime, size, project, parent }
 const heads = new Map(); // id -> cached title
-const open = new Map(); // id -> Session, most recent last
+const open = new Map(); // id -> { session, at }, most recent last
+const KEEP = { count: 2, ms: 5 * 60000 }; // reading one again takes a second or two, so few are kept, and none for long
 let usage = { state: 'scanning', files: 0 };
 let scanning = false;
 // What the project pages work from. "usage" is only there once a scan has finished.
@@ -90,6 +104,7 @@ function runUsageScan() {
       usage = { state: 'ready', at: Date.now(), ...m };
       usage.list = projectList(ctx);
       scanning = false;
+      giveBack();
     } else if (usage.state !== 'ready') usage = { ...usage, files: m.progress };
   });
   w.on('error', (e) => {
@@ -98,15 +113,6 @@ function runUsageScan() {
   });
 }
 
-async function lastBytes(file, size) {
-  const fh = await fs.promises.open(file, 'r');
-  try {
-    const n = Math.min(size, 1000);
-    return (await fh.read(Buffer.alloc(n), 0, n, size - n)).buffer.toString('utf8');
-  } finally {
-    await fh.close();
-  }
-}
 async function listSessions() {
   const rows = [];
   for (const d of await fs.promises.readdir(ROOT, { withFileTypes: true }).catch(() => [])) {
@@ -126,28 +132,29 @@ async function listSessions() {
   for (const f of await fs.promises.readdir(EDITS).catch(() => [])) {
     const file = path.join(EDITS, f);
     const st = await fs.promises.stat(file).catch(() => null);
-    if (!f.endsWith('.jsonl') || !st || isUntouched(await lastBytes(file, st.size))) continue;
+    if (!f.endsWith('.jsonl') || !st || (await isUntouched(file, st.size))) continue;
     const r = { id: f.slice(0, -6), file, mtime: st.mtimeMs, size: st.size };
     const { cwd } = await headOf(r);
     if (cwd) rows.push({ ...r, project: folderName(cwd) });
   }
   rows.sort((a, b) => b.mtime - a.mtime);
   for (const r of rows) known.set(r.id, r);
-  return Promise.all(
-    rows.map(async (r) => {
-      const { title, cwd } = await headOf(r);
-      return {
-        id: r.id,
-        folder: r.project,
-        project: cwd ? cwd.split(/[\\/]/).filter(Boolean).at(-1) : r.project,
-        path: cwd || r.project,
-        mtime: r.mtime,
-        size: r.size,
-        live: Date.now() - r.mtime < 180000,
-        title,
-      };
-    }),
-  );
+  const list = [];
+  // One after the other, so that the starts of hundreds of files are not in memory together.
+  for (const r of rows) {
+    const { title, cwd } = await headOf(r);
+    list.push({
+      id: r.id,
+      folder: r.project,
+      project: cwd ? cwd.split(/[\\/]/).filter(Boolean).at(-1) : r.project,
+      path: cwd || r.project,
+      mtime: r.mtime,
+      size: r.size,
+      live: Date.now() - r.mtime < 180000,
+      title,
+    });
+  }
+  return list;
 }
 
 const lastMatch = (text, re) => {
@@ -214,11 +221,13 @@ async function locate(id) {
 async function load(id) {
   const file = await locate(id);
   if (!file) return null;
-  const s = open.get(id) || new Session(file);
+  const s = open.get(id)?.session || new Session(file);
   open.delete(id);
-  open.set(id, s);
-  while (open.size > 4) open.delete(open.keys().next().value);
+  open.set(id, { session: s, at: Date.now() });
+  while (open.size > KEEP.count) open.delete(open.keys().next().value);
+  const from = s.offset;
   await s.refresh();
+  if (s.offset - from > 5e6) giveBack();
   return s;
 }
 
@@ -386,6 +395,7 @@ const actions = {
     const s = await load(id);
     if (!s) return null;
     const { cwd } = s.meta;
+    await tidyCopies(EDITS);
     const { file, applied } = await trimmedCopy(NOTES, EDITS, id, s.file);
     if (!canOpen || flags.demo) return { file, applied, cwd, opened: false };
     return openClaude({ cwd, file }).then(
@@ -530,6 +540,10 @@ server.on('error', (e) => {
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Context debugger: http://127.0.0.1:${PORT}`);
   runUsageScan();
+  tidyCopies(EDITS).catch((e) => console.error(`Could not remove unused smaller versions: ${e.message}`));
+  setInterval(() => {
+    for (const [id, { at }] of open) if (Date.now() - at > KEEP.ms && open.delete(id)) giveBack();
+  }, 60000).unref();
   const later = (f) => f.call(capture).catch(console.error);
   later(async () => {
     await capture.finish();
