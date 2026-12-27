@@ -33,6 +33,8 @@ let S = {
   finder: false,
   nav: localStorage.getItem('nav') !== 'off',
   group: localStorage.getItem('group') || 'date',
+  order: localStorage.getItem('order') || 'time',
+  turned: localStorage.getItem('turned') === 'yes',
   ...blank(),
 };
 const subs = new Set();
@@ -204,6 +206,12 @@ export const toggleNav = () => {
 export const setGroup = (group) => {
   localStorage.setItem('group', group);
   set({ group });
+};
+// A new order starts its usual way round: names from A, everything else from the most or the newest.
+export const setOrder = (order, turned = false) => {
+  localStorage.setItem('order', order);
+  localStorage.setItem('turned', turned ? 'yes' : 'no');
+  set({ order, turned });
 };
 
 // The project page of one folder. While the first scan is still running the server has nothing to show, so ask again.

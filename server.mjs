@@ -242,7 +242,7 @@ async function rawIndex() {
 
 const routes = {
   '/api/sessions': async () => ({
-    sessions: await listSessions(),
+    sessions: (await listSessions()).map((s) => ({ ...s, tokens: usage.spent?.[s.id] })),
     usage: { state: usage.state, files: usage.files, error: usage.error, days: DAYS, sessionCount: usage.sessionCount },
     starts: usage.starts || [],
     projects: usage.list || [],

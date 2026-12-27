@@ -146,6 +146,19 @@ test('falls back to the active branch when there is no request record', async ()
   assert.ok(!v.items.some((i) => i.preview?.includes('abandoned')));
 });
 
+test('without a request record, each request shows what came before its own response', async () => {
+  const s = await make('e2.jsonl', text(fixture().filter((r) => !r.type.startsWith('api-'))));
+  const views = s.mainRequests().map((r) => contextView(s, r));
+  assert.ok(views.length >= 2 && views.every((v) => v.source === 'transcript'));
+  assert.deepEqual([views[0].messages, views[0].items[0].preview], [1, 'read a.txt twice']); // not empty, and not its own answer
+  const sizes = views.map((v) => v.messages);
+  assert.ok(
+    sizes.every((n, i) => !i || n > sizes[i - 1]),
+    sizes.join(),
+  ); // and it grows from request to request
+  assert.ok(views.at(-1).messages < contextView(s).messages); // the last answer came after the last request
+});
+
 test('joins results of parallel tool calls the way they were sent', async () => {
   const rows = fixture().slice(0, 4);
   const msg = (uuid, parentUuid, type, message, extra) => ({

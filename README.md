@@ -21,7 +21,7 @@ Pick a request on the timeline, and every view follows it.
 | Part | What it shows |
 |---|---|
 | **Views** (far left) | Composition, Compare, Problems, Requests, Setup, and Agents when a session has any |
-| **Conversations** | All your sessions with a search box, grouped by date or by folder. Running ones are marked Live. A folder's name opens its page |
+| **Conversations** | All your sessions with a search box, as one list or by folder. Sort by last use, name or tokens used, and folders also by unused startup tokens or number of conversations. Running ones are marked Live. A folder's name opens its page |
 | **Folder page** | One project folder over the last 30 days: what it cost, what loads there against what was used there, and its CLAUDE.md files |
 | **All folders** | Your own skills and plugins across every folder, to keep each one only where it belongs |
 | **Summary cards** (top) | Context, startup, cost, share read from cache, cache losses and compactions. Click one to open the view that explains it |

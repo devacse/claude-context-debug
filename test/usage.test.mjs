@@ -120,6 +120,7 @@ test('use is added up per folder, and a subagent counts for the session that sta
     ['shop', 'blog'],
   ); // a folder without a request in the period is not listed
   assert.equal(r.sessionCount, 3);
+  assert.deepEqual(r.spent, { s1: 200, s2: 100, b1: 100, i1: 100 }); // a conversation's subagents count towards it
   assert.deepEqual(
     r.starts.map((s) => [s.id, s.project]),
     [

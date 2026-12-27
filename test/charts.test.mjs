@@ -20,4 +20,5 @@ test('axis ticks are round and cover the maximum', () => {
   assert.deepEqual(ticks(61644), [0, 20000, 40000, 60000, 80000]);
   for (const m of [0, 1, 7, 999, 350826]) assert.ok(ticks(m).at(-1) >= m);
   assert.equal(compact(61644), '62K');
+  assert.equal(compact(8975.9e6), '9B');
 });

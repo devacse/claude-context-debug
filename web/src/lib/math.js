@@ -1,12 +1,11 @@
 // Chart sums with no dependencies, so the tests can run without installing anything.
-export const compact = (x) =>
-  x >= 1e6
-    ? `${+(x / 1e6).toFixed(1)}M`
-    : x >= 1e4
-      ? `${Math.round(x / 1e3)}K`
-      : x >= 1e3
-        ? `${+(x / 1e3).toFixed(1)}K`
-        : String(Math.round(x));
+export const compact = (x) => {
+  if (x >= 1e9) return `${+(x / 1e9).toFixed(1)}B`;
+  if (x >= 1e6) return `${+(x / 1e6).toFixed(1)}M`;
+  if (x >= 1e4) return `${Math.round(x / 1e3)}K`;
+  if (x >= 1e3) return `${+(x / 1e3).toFixed(1)}K`;
+  return String(Math.round(x));
+};
 
 // Splits a rectangle into tiles whose areas match the values, keeping them close to square.
 export function squarify(values, x, y, w, h) {
