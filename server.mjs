@@ -1,0 +1,529 @@
+#!/usr/bin/env node
+// Local dashboard for Claude Code sessions. Sessions are only read. Its own files go to its own folder.
+// The only files it changes elsewhere are settings and instruction files, after the user approved the exact change.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { Worker } from 'node:worker_threads';
+import { capped, contextView, findings, loadout } from './lib/analyze.mjs';
+import { apply, undo } from './lib/changes.mjs';
+import { demoDisk, HOME as DEMO_HOME, writeDemo } from './lib/demo.mjs';
+import { compare, lineDiff, setupText } from './lib/diff.mjs';
+import { writeCopy } from './lib/edit.mjs';
+import { stepsFor } from './lib/fix.mjs';
+import { fileFor, plan, preview, proposal } from './lib/plan.mjs';
+import { costliest, diagnose, PARTS, profile } from './lib/profile.mjs';
+import { ALL, everywherePage, itemsFor, projectList, projectPage } from './lib/project.mjs';
+import { Session, skillLines } from './lib/session.mjs';
+import { change } from './lib/settings.mjs';
+import { tighten } from './lib/tighten.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const { values: flags } = parseArgs({
+  options: { port: { type: 'string', short: 'p' }, demo: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+});
+if (flags.help) {
+  console.log(`Usage: claude-context-debug [--port 4477] [--demo]
+
+  --port, -p  Port to listen on (or set PORT)
+  --demo      Use made-up sessions instead of yours`);
+  process.exit(0);
+}
+const PORT = Number(flags.port || process.env.PORT || 4477);
+const HOME = process.env.CONTEXT_DEBUG_DATA || path.join(os.homedir(), '.claude-context-debug');
+const DATA = flags.demo ? path.join(HOME, 'demo') : HOME;
+// Demo folders are made-up paths that live inside the demo data, so a change tried there can never reach a real file.
+const disk = flags.demo ? demoDisk(DATA) : (p) => p;
+const USER = flags.demo ? DEMO_HOME : os.homedir();
+// Claude Code's own folder, as sessions name it and as it is on this computer.
+const CONFIG_SHOWN = flags.demo ? `${DEMO_HOME}/.claude` : process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const CONFIG = disk(CONFIG_SHOWN);
+const ROOT = path.join(CONFIG, 'projects');
+if (flags.demo) writeDemo(DATA);
+const RAW = path.join(DATA, 'raw');
+const EDITS = path.join(DATA, 'edited');
+const TRIM = path.join(DATA, 'trimmed-settings.json');
+const DAYS = 30;
+
+const known = new Map(); // id -> { file, mtime, size, project, parent }
+const heads = new Map(); // id -> cached title
+const open = new Map(); // id -> Session, most recent last
+let usage = { state: 'scanning', files: 0 };
+let scanning = false;
+// What the project pages work from. "usage" is only there once a scan has finished.
+const ctx = {
+  get usage() {
+    return usage.state === 'ready' ? usage : null;
+  },
+  config: CONFIG,
+  configShown: CONFIG_SHOWN,
+  store: path.join(DATA, 'changes'),
+  disk,
+  home: USER,
+  state: flags.demo || process.env.CLAUDE_CONFIG_DIR ? path.join(CONFIG, '.claude.json') : path.join(os.homedir(), '.claude.json'),
+};
+
+// Runs again when a page asks and the last result is over half a minute old. The old result stays in use until the new one is in.
+function runUsageScan() {
+  if (scanning || Date.now() - (usage.at || 0) < 30000) return;
+  scanning = true;
+  const w = new Worker(path.join(here, 'lib/usage-worker.mjs'), {
+    workerData: { root: ROOT, cacheFile: path.join(DATA, 'usage-cache.json'), days: DAYS },
+  });
+  w.on('message', (m) => {
+    if (m.done) {
+      usage = { state: 'ready', at: Date.now(), ...m };
+      usage.list = projectList(ctx);
+      scanning = false;
+    } else if (usage.state !== 'ready') usage = { ...usage, files: m.progress };
+  });
+  w.on('error', (e) => {
+    scanning = false;
+    if (usage.state !== 'ready') usage = { state: 'failed', error: e.message };
+  });
+}
+
+async function listSessions() {
+  const rows = [];
+  for (const d of await fs.promises.readdir(ROOT, { withFileTypes: true }).catch(() => [])) {
+    if (!d.isDirectory()) continue;
+    for (const f of await fs.promises.readdir(path.join(ROOT, d.name))) {
+      if (f.endsWith('.jsonl')) rows.push({ id: f.slice(0, -6), project: d.name, file: path.join(ROOT, d.name, f) });
+    }
+  }
+  await Promise.all(
+    rows.map(async (r) => {
+      const st = await fs.promises.stat(r.file).catch(() => null);
+      r.mtime = st?.mtimeMs || 0;
+      r.size = st?.size || 0;
+    }),
+  );
+  rows.sort((a, b) => b.mtime - a.mtime);
+  for (const r of rows) known.set(r.id, r);
+  return Promise.all(
+    rows.map(async (r) => {
+      const { title, cwd } = await headOf(r);
+      return {
+        id: r.id,
+        folder: r.project,
+        project: cwd ? cwd.split(/[\\/]/).filter(Boolean).at(-1) : r.project,
+        path: cwd || r.project,
+        mtime: r.mtime,
+        size: r.size,
+        live: Date.now() - r.mtime < 180000,
+        title,
+      };
+    }),
+  );
+}
+
+const lastMatch = (text, re) => {
+  const m = [...text.matchAll(re)].at(-1);
+  return m ? JSON.parse(`"${m[1]}"`) : null;
+};
+// A conversation without a title is named after its first real message.
+function firstPrompt(text) {
+  for (const line of text.split('\n')) {
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (o.type !== 'user' || o.isMeta) continue;
+    const c = o.message?.content;
+    const t = (typeof c === 'string' ? [c] : (c || []).filter((b) => b.type === 'text').map((b) => b.text)).find(
+      (x) => x.trim() && !x.trim().startsWith('<'),
+    );
+    if (t) return t.trim().replace(/\s+/g, ' ').slice(0, 80);
+  }
+  return null;
+}
+async function headOf(r) {
+  const hit = heads.get(r.id);
+  if (hit && (hit.size === r.size || Date.now() - hit.at < 60000)) return hit;
+  let title = hit?.title || null;
+  let cwd = hit?.cwd || null;
+  const fh = await fs.promises.open(r.file, 'r').catch(() => null);
+  if (!fh) return { title, cwd };
+  try {
+    const n = Math.min(r.size, 131072);
+    const buf = Buffer.alloc(n);
+    await fh.read(buf, 0, n, r.size - n);
+    const text = buf.toString('utf8');
+    title = lastMatch(text, /"(?:customTitle|aiTitle)":"((?:[^"\\]|\\.)*)"/g) || title;
+    cwd = lastMatch(text, /"cwd":"((?:[^"\\]|\\.)*)"/g) || cwd;
+    if (!title) {
+      await fh.read(buf, 0, n, 0);
+      title = firstPrompt(buf.toString('utf8'));
+    }
+  } catch {
+    /* keep the previous title */
+  } finally {
+    await fh.close();
+  }
+  const head = { title, cwd, size: r.size, at: Date.now() };
+  heads.set(r.id, head);
+  return head;
+}
+
+async function locate(id) {
+  if (!/^[\w-]+(\/[\w-]+)?$/.test(id || '')) return null;
+  const [main, sub] = id.split('/');
+  if (!known.has(main)) await listSessions();
+  const r = known.get(main);
+  if (!r) return null;
+  if (!sub) return r.file;
+  const file = path.join(r.file.slice(0, -6), 'subagents', sub + '.jsonl');
+  return fs.existsSync(file) ? file : null;
+}
+
+async function load(id) {
+  const file = await locate(id);
+  if (!file) return null;
+  const s = open.get(id) || new Session(file);
+  open.delete(id);
+  open.set(id, s);
+  while (open.size > 4) open.delete(open.keys().next().value);
+  await s.refresh();
+  return s;
+}
+
+async function subagents(id) {
+  const file = await locate(id);
+  if (!file || id.includes('/')) return [];
+  const dir = path.join(file.slice(0, -6), 'subagents');
+  const names = await fs.promises.readdir(dir).catch(() => []);
+  return Promise.all(
+    names
+      .filter((n) => n.endsWith('.jsonl'))
+      .map(async (n) => {
+        const base = n.slice(0, -6);
+        const meta = await fs.promises
+          .readFile(path.join(dir, base + '.meta.json'), 'utf8')
+          .then(JSON.parse)
+          .catch(() => ({}));
+        const st = await fs.promises.stat(path.join(dir, n));
+        return {
+          id: `${id}/${base}`,
+          type: meta.agentType || 'agent',
+          name: meta.description || meta.name || base,
+          size: st.size,
+          mtime: st.mtimeMs,
+        };
+      }),
+  ).then((l) => l.sort((a, b) => b.mtime - a.mtime));
+}
+
+let rawCache = { stamp: '', map: new Map() };
+async function rawIndex() {
+  const file = path.join(RAW, 'index.jsonl');
+  const st = await fs.promises.stat(file).catch(() => null);
+  if (!st) return new Map();
+  const stamp = `${st.size}:${st.mtimeMs}`;
+  if (rawCache.stamp !== stamp) {
+    const map = new Map();
+    for (const l of (await fs.promises.readFile(file, 'utf8')).split('\n')) {
+      try {
+        const o = JSON.parse(l);
+        map.set(o.request_id, o);
+      } catch {
+        /* blank or partial line */
+      }
+    }
+    rawCache = { stamp, map };
+  }
+  return rawCache.map;
+}
+
+const routes = {
+  '/api/sessions': async () => ({
+    sessions: await listSessions(),
+    usage: { state: usage.state, files: usage.files, error: usage.error, days: DAYS, sessionCount: usage.sessionCount },
+    starts: usage.starts || [],
+    projects: usage.list || [],
+    root: ROOT,
+    demo: !!flags.demo,
+    windows: process.platform === 'win32',
+    rawDir: RAW,
+    rawOn: fs.existsSync(path.join(RAW, 'index.jsonl')),
+  }),
+  '/api/session': async (q) => {
+    const s = await load(q.get('id'));
+    if (!s) return null;
+    const prof = profile(s);
+    const view = contextView(s, undefined, prof.carry);
+    const found = findings(s, view);
+    const start = startOf(s, q.get('id'));
+    const raw = await rawIndex();
+    const mainAt = new Map(prof.points.map((p, i) => [p.id, i]));
+    return {
+      id: q.get('id'),
+      folder: known.get(q.get('id').split('/')[0]).project,
+      version: s.version,
+      title: s.title,
+      meta: s.meta,
+      badLines: s.badLines,
+      compactions: s.compactions.length,
+      partNames: PARTS,
+      context: view,
+      findings: found,
+      startup: start,
+      usageState: usage.state,
+      requestCount: s.requests.length,
+      profile: {
+        points: prof.points,
+        events: prof.events,
+        cost: prof.cost,
+        parts: prof.parts,
+        sources: prof.sources,
+        resent: prof.resent,
+        unpriced: prof.unpriced,
+        priced: prof.priced,
+      },
+      problems: diagnose(s, prof, start, found),
+      costliest: costliest(s, prof),
+      requests: s.requests.map((r) => ({
+        id: r.id,
+        main: mainAt.get(r.id),
+        time: r.time,
+        source: r.source,
+        model: r.model,
+        effort: r.effort,
+        stop: r.stop,
+        total: r.usage?.total,
+        output: r.usage?.output,
+        raw: raw.has(r.requestId) || undefined,
+      })),
+      subagents: await subagents(q.get('id')),
+    };
+  },
+  '/api/project': async (q) => {
+    runUsageScan();
+    if (!ctx.usage) return { scanning: true };
+    return q.get('id') === ALL ? everywherePage(ctx) : (await projectPage(ctx, q.get('id'))) || { empty: true };
+  },
+  // What the cap would do to each skill description in a session's list: the text now and the text after.
+  '/api/skills': async (q) => {
+    const s = await load(q.get('id'));
+    if (!s) return null;
+    const rows = await Promise.all(
+      s.attachments
+        .slice(0, s.startupCount ?? undefined)
+        .filter((x) => x.a.type === 'skill_listing')
+        .map((x) => s.read(x.ref)),
+    );
+    return {
+      skills: rows
+        .flatMap((o) => skillLines(o.attachment.content))
+        .map(({ name, text }) => ({ name, before: text, after: capped(text) }))
+        .filter((x) => x.before !== x.after),
+    };
+  },
+  '/api/at': async (q) => {
+    const s = await load(q.get('id'));
+    const i = Number(q.get('request'));
+    const r = s && Number.isInteger(i) && s.mainRequests()[i];
+    if (!r) return null;
+    const point = profile(s).points[i];
+    const context = contextView(s, r, profile(s).carry);
+    // Messages after the shared start are what this request added.
+    return { i, kept: point.added == null ? null : context.messages - point.added, dropped: point.dropped, context };
+  },
+  '/api/compare': async (q) => {
+    const s = await load(q.get('id'));
+    const [a, b] = ['a', 'b'].map((k) => Number(q.get(k)));
+    return s && Number.isInteger(a) && Number.isInteger(b) ? compare(s, a, b) : null;
+  },
+  '/api/setup-diff': async (q) => {
+    const s = await load(q.get('id'));
+    if (!s) return null;
+    const [a, b] = await Promise.all(['a', 'b'].map((k) => setupText(s, q.get(k), q.get('name'))));
+    return a == null || b == null ? null : { lines: lineDiff(a, b).slice(0, 2000) };
+  },
+  '/api/item': async (q) => {
+    const s = await load(q.get('id'));
+    if (!s) return null;
+    const refs = (q.get('refs') || '')
+      .split(';')
+      .filter(Boolean)
+      .map((p) => p.split(',').map(Number));
+    if (!validRefs(s, refs)) return null;
+    const content = [];
+    for (const ref of refs) {
+      const c = (await s.read(ref)).message?.content;
+      content.push(...(typeof c === 'string' ? [{ type: 'text', text: c }] : c || []));
+    }
+    return { content };
+  },
+  '/api/request': async (q) => {
+    const s = await load(q.get('id'));
+    const r = s?.requestById.get(q.get('request'));
+    if (!r) return null;
+    const entry = (await rawIndex()).get(r.requestId);
+    if (entry) {
+      const saved = async (name) => {
+        const p = path.resolve(RAW, path.basename(name || ''));
+        return JSON.parse(await fs.promises.readFile(p, 'utf8'));
+      };
+      try {
+        return { source: 'raw traffic', request: await saved(entry.request_file), response: await saved(entry.response_file) };
+      } catch {
+        /* fall back to the session file */
+      }
+    }
+    const read = async (refs) => (await Promise.all(refs.map((x) => s.read(x)))).map((o) => o.message);
+    const sent = [];
+    for (const h of r.tail) sent.push(...(s.hashes.has(h) ? await read(s.hashes.get(h).refs) : [{ unresolved: h }]));
+    const answer = await read(r.responseRefs || []);
+    return {
+      source: 'session file',
+      request: { params: r.ref ? (await s.read(r.ref)).params : null, earlier_messages_reused: r.keep, new_messages: sent },
+      response: answer.length ? { ...answer.at(-1), content: answer.flatMap((m) => m.content) } : null,
+    };
+  },
+};
+
+const actions = {
+  '/api/edit': async ({ id, edits }) => {
+    const s = await load(id);
+    if (!s) return null;
+    if (!Array.isArray(edits) || edits.some((e) => !Number.isSafeInteger(e.block) || e.block < 0 || !validRefs(s, e.refs)))
+      throw new Error('Bad edit list');
+    const done = await writeCopy(s, edits, EDITS);
+    return { ...done, cwd: s.meta.cwd };
+  },
+  // A settings file for one trial session with "claude --settings". It goes to this tool's own folder.
+  '/api/trim': async ({ id, items }) => {
+    const s = await load(id);
+    const start = s && startOf(s, id);
+    if (!start?.items || !Array.isArray(items)) return null;
+    const { text } = change(null, stepsFor(start.items.filter((i) => items.includes(i.id))));
+    await fs.promises.mkdir(DATA, { recursive: true });
+    await fs.promises.writeFile(TRIM, text);
+    return { file: TRIM, text };
+  },
+  // A change to a project's own files. The page first asks what it would look like, then sends the same request back
+  // with the state each file was in. The files are worked out here both times, never taken from the request.
+  '/api/change/preview': async ({ project, change: request }) => preview(await plan(ctx, project, request || {})),
+  '/api/change/apply': async ({ project, change: request, before }) => {
+    const {
+      edits,
+      note: { ask, ...note },
+    } = await plan(ctx, project, request || {});
+    if (!Array.isArray(before) || before.length !== edits.length) throw new Error('Look at the change first');
+    const done = await apply(
+      ctx.store,
+      edits.map((e, i) => ({ file: e.file, before: before[i], text: e.text, steps: e.steps })),
+      { ...note, shown: edits.map((e) => e.shown) },
+    );
+    usage.list = projectList(ctx);
+    return { id: done.id };
+  },
+  '/api/change/undo': async ({ change }) => {
+    const done = await undo(ctx.store, String(change));
+    usage.list = projectList(ctx);
+    return { id: done.id };
+  },
+  // Sends one instruction file to Claude through the claude program, only when the user asked for it.
+  '/api/tighten': async ({ project, file }) => {
+    const f = await fileFor(ctx, project, file);
+    if (!f) return null;
+    return { file: f.name, sections: proposal(f, await tighten(f.sections.map((s) => f.text.slice(s.from, s.end)))) };
+  },
+};
+// What loaded at a session's start, judged against what its folder really used.
+function startOf(s, id) {
+  const start = loadout(s);
+  return start && { ...start, ...itemsFor(ctx, known.get(id.split('/')[0]).project, start) };
+}
+const validRefs = (s, refs) =>
+  Array.isArray(refs) &&
+  refs.length > 0 &&
+  refs.every(
+    (r) => Array.isArray(r) && r.length === 2 && r.every(Number.isSafeInteger) && r[0] >= 0 && r[1] > 0 && r[0] + r[1] <= s.offset,
+  );
+
+async function body(req) {
+  const parts = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 4 << 20) throw new Error('Request is too large');
+    parts.push(c);
+  }
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+}
+
+async function stream(req, res, q) {
+  const file = await locate(q.get('id'));
+  if (!file) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+  let last = (await fs.promises.stat(file)).size;
+  res.write(`event: ready\ndata: ${last}\n\n`);
+  const timer = setInterval(async () => {
+    const size = (await fs.promises.stat(file).catch(() => null))?.size;
+    if (size != null && size !== last) {
+      last = size;
+      res.write(`event: change\ndata: ${size}\n\n`);
+    }
+  }, 1000);
+  req.on('close', () => clearInterval(timer));
+}
+
+const server = http.createServer(async (req, res) => {
+  // Sessions hold private data. Refusing foreign Host headers stops a website reaching this via DNS rebinding.
+  if (!new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]).has(req.headers.host)) return res.writeHead(403).end();
+  const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
+  const json = (value) => {
+    res.writeHead(value ? 200 : 404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(value || { error: 'Not found' }));
+  };
+  try {
+    if (req.method === 'POST') {
+      // Only this page may write files, not another website open in the same browser.
+      if (req.headers.origin !== `http://${req.headers.host}` || req.headers['content-type'] !== 'application/json')
+        return res.writeHead(403).end();
+      return json(actions[url.pathname] && (await actions[url.pathname](await body(req))));
+    }
+    if (req.method !== 'GET') return res.writeHead(405).end();
+    if (url.pathname === '/') {
+      // The dialog library adds one style tag. A fresh code per page load lets that tag in and nothing else.
+      const nonce = crypto.randomBytes(16).toString('base64url');
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': `default-src 'none'; script-src 'self'; style-src 'self' 'nonce-${nonce}'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'`,
+      });
+      return res.end((await fs.promises.readFile(path.join(here, 'public/index.html'), 'utf8')).replace('__NONCE__', nonce));
+    }
+    const asset = /^\/assets\/([\w-]+(?:\.[\w-]+)*\.(js|css|woff2))$/.exec(url.pathname);
+    if (asset) {
+      const data = await fs.promises.readFile(path.join(here, 'public/assets', asset[1])).catch(() => null);
+      if (!data) return res.writeHead(404).end();
+      res.writeHead(200, {
+        'content-type': { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' }[asset[2]],
+        'cache-control': 'max-age=31536000, immutable',
+      });
+      return res.end(data);
+    }
+    if (url.pathname === '/api/stream') return await stream(req, res, url.searchParams);
+    json(routes[url.pathname] && (await routes[url.pathname](url.searchParams)));
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+  }
+});
+server.on('error', (e) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Try: claude-context-debug --port ${PORT + 1}` : e.message);
+  process.exit(1);
+});
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`Context debugger: http://127.0.0.1:${PORT}`);
+  runUsageScan();
+});

@@ -1,0 +1,45 @@
+{
+  "name": "claude-context-debug",
+  "version": "0.4.0",
+  "description": "See what fills a Claude Code session's context, what it costs, and what to cut",
+  "type": "module",
+  "bin": {
+    "claude-context-debug": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "demo": "node server.mjs --demo",
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "files": [
+    "server.mjs",
+    "lib",
+    "public"
+  ],
+  "private": true,
+  "devDependencies": {
+    "@fontsource-variable/ibm-plex-sans": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-virtual": "^3.15.4",
+    "@vitejs/plugin-react": "^6.4.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "get-nonce": "^1.0.1",
+    "lucide-react": "^1.96.0",
+    "radix-ui": "^1.10.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.28.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.6"
+  }
+}
