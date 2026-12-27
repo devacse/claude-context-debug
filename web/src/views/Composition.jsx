@@ -2,7 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Pencil, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/cn.js';
-import { brief, compact, keyOf, labelOf, many, n, nameOf, same, tileName, usd } from '@/lib/format.js';
+import { brief, compact, keyOf, labelOf, many, n, nameOf, same, tileName, usd, when } from '@/lib/format.js';
 import { keys } from '@/lib/keys.js';
 import { continueTrimmed, isNew, look, redoAll, saveAgain, seek, set, showEdited, toggle, toggleAll, undoAll, useS } from '@/lib/store.js';
 import { savings } from '@/lib/trim.js';
@@ -109,11 +109,12 @@ function List({ items, view, edits, focus, sort }) {
 
 // What was removed so far. It is saved already; the only thing left to do is to use it.
 function Saved() {
-  const { data: d, edits, undone, saving } = useS((s) => s);
+  const { data: d, edits, undone, saving, opened, only } = useS((s) => s);
   const [busy, setBusy] = useState(false);
   const { count, saved } = useMemo(() => savings(d, edits), [d, edits]);
   if (!edits.size && !undone && !saving) return null;
   const failed = saving && saving !== 'busy';
+  if (opened && !failed && only?.name !== 'Changes') return null; // the work goes on elsewhere; the chip below leads back here
   const total = d.context.exact || d.context.items.reduce((a, i) => a + i.tokens, 0);
   return (
     <div
@@ -136,7 +137,10 @@ function Saved() {
         {!failed && (
           <p className="text-xs leading-4 text-soft">
             {saving ? 'Saving…' : 'Saved.'}
-            {edits.size > 0 && ' Used once you continue from this version. The original stays as it is.'}
+            {edits.size > 0 &&
+              (opened
+                ? ` You continued from this version on ${when(opened)}.`
+                : ' Continue to use the smaller version. The original stays as it is.')}
           </p>
         )}
       </div>
@@ -159,7 +163,7 @@ function Saved() {
               setBusy(false);
             }}
           >
-            {busy ? 'Preparing…' : 'Continue from this version'}
+            {busy ? 'Opening…' : opened ? 'Open again' : 'Continue in Claude Code'}
           </Button>
         </span>
       ) : (
@@ -272,6 +276,17 @@ export default function Composition() {
               <span className="size-2 rounded-[3px] bg-success" />
               New<b>{n(added)}</b>
             </>,
+          )}
+        {S.opened &&
+          edits.size > 0 &&
+          only?.name !== 'Changes' &&
+          chip(
+            false,
+            showEdited,
+            <>
+              Changes<b>{n(edits.size)}</b>
+            </>,
+            'changes',
           )}
         {only && (
           <>

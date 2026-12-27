@@ -124,7 +124,7 @@ test('only the tool’s own page may ask for a change', async () => {
     '/api/tighten',
     '/api/trim',
     '/api/notes',
-    '/api/copy',
+    '/api/continue',
   ]) {
     for (const headers of refused) assert.equal((await post(route, change, headers)).status, 403, `${route} ${JSON.stringify(headers)}`);
   }

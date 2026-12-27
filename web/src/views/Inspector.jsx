@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn.js';
 import { CAUSES, keyOf, labelOf, many, n, pct, slash, toolName, usd, verdict, when } from '@/lib/format.js';
 import { currentProblem } from '@/lib/problems.js';
 import { savings } from '@/lib/trim.js';
-import { api, editable, set, show, stage, toggle, useS } from '@/lib/store.js';
+import { api, editable, set, setOpened, show, stage, toggle, useS } from '@/lib/store.js';
 import { Badge, Button, Card, Code, Diff, Dot, Kbd, Segment } from '@/ui';
 import { AgentDetail, currentAgent } from '@/views/Agents.jsx';
 import { ProblemDetail } from '@/views/Problems.jsx';
@@ -303,25 +303,41 @@ const Body = ({ title, children }) => (
   </>
 );
 function Continue({ r }) {
-  const { data: d, edits, sessions, id } = useS((s) => s);
+  const { data: d, edits, sessions, id, opened } = useS((s) => s);
   const { payback } = savings(d, edits);
   const running = sessions.find((x) => x.id === id)?.live;
+  const command = `${r.cwd ? `cd "${slash(r.cwd)}"\n` : ''}claude --resume "${slash(r.file)}"`;
   return (
-    <Body title="Continue from the smaller version">
-      {running && (
-        <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">
-          This conversation is still open in Claude Code. That window keeps the full context, so finish or close it first.
-        </p>
+    <Body title={r.opened ? 'Claude Code is open in a new window' : 'One step left'}>
+      {r.opened ? (
+        <>
+          <p>
+            Go on there: it holds this conversation without what you removed. After your first message it also appears in the list here.
+          </p>
+          {running && (
+            <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">
+              Close the old Claude Code window of this conversation. It still has the full context.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          {r.why && <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">Could not open Claude Code for you: {r.why}.</p>}
+          <p>Close Claude Code if it has this conversation open. Then copy this into a terminal:</p>
+        </>
       )}
-      <p className="font-medium">Run this in a terminal:</p>
-      <Code>{`${r.cwd ? `cd "${slash(r.cwd)}"\n` : ''}claude --resume "${slash(r.file)}"`}</Code>
-      <p>
-        {many(r.applied, 'change')} made, and the file passed its structure checks.
-        {payback && ` It pays back after about ${many(payback, 'request')}, or at once after a long break.`}
-      </p>
-      <p className="text-muted-foreground">
-        Experimental: this depends on Claude Code’s internal format, last checked with version 2.1.358. Claude may lose earlier hidden
-        reasoning. The file holds your conversation, so delete it when you no longer need it.
+      {r.opened && <p className="pt-2 text-muted-foreground">No new window? Run this in a terminal:</p>}
+      <Code>{command}</Code>
+      {!r.opened && !opened && (
+        <Button variant="primary" onClick={setOpened}>
+          Done, hide the green bar
+        </Button>
+      )}
+      <p className="pt-2 text-muted-foreground">
+        {many(r.applied, 'change')} made.
+        {payback && ` They pay back after about ${many(payback, 'request')}, or at once after a long break.`} This is experimental: it
+        depends on Claude Code’s internal format, last checked with version 2.1.358, and Claude may lose earlier hidden reasoning. Your
+        original conversation is still in the list, unchanged.
       </p>
     </Body>
   );

@@ -13,6 +13,7 @@ const blank = () => ({
   edits: new Map(),
   undone: null,
   saving: null,
+  opened: null,
   done: {},
   agents: null,
   agent: null,
@@ -146,7 +147,7 @@ export async function load() {
     const follow = S.at == null || S.at === last; // stay on the latest request of a running session
     const end = Math.max(0, d.profile.points.length - 1);
     // What was saved is read once: after that this page knows it best.
-    const notes = S.data ? {} : { edits: editMap(d.notes.edits), done: d.notes.done };
+    const notes = S.data ? {} : { edits: editMap(d.notes.edits), done: d.notes.done, opened: d.notes.opened };
     set({ data: d, loadError: null, at: follow ? end : S.at, ...notes });
     if (S.tab === 'agents') loadAgents();
     if (follow || !S.view) await seek(S.at, true);
@@ -217,11 +218,11 @@ let saves = Promise.resolve();
 function save(patch) {
   const { id } = S;
   set({ ...patch, saving: 'busy', error: null });
-  const { edits, done } = S;
+  const { edits, done, opened } = S;
   const mine = (saves = saves.then(async () => {
     let saving = null;
     try {
-      await post('/api/notes', { id, edits: [...edits.values()], done });
+      await post('/api/notes', { id, edits: [...edits.values()], done, opened });
     } catch (e) {
       saving = e.message;
     }
@@ -229,7 +230,8 @@ function save(patch) {
   }));
 }
 export const saveAgain = () => save({});
-const edit = (edits) => save({ edits, undone: null });
+const edit = (edits) => save({ edits, undone: null, opened: null });
+export const setOpened = () => save({ opened: new Date().toISOString(), only: null });
 export function stage(i, action, text) {
   edit(new Map(S.edits).set(keyOf(i), { ...i.edit, action, text }));
 }
@@ -246,7 +248,7 @@ export function toggleAll(items, off) {
     else if (!edits.has(keyOf(i))) edits.set(keyOf(i), { ...i.edit, action: 'remove' });
   edit(edits);
 }
-export const undoAll = () => save({ edits: new Map(), undone: S.edits, only: null });
+export const undoAll = () => save({ edits: new Map(), undone: S.edits, only: null, opened: null });
 export const redoAll = () => save({ edits: S.undone, undone: null });
 
 const showOnly = (only) => set({ tab: 'composition', part: null, find: '', newOnly: false, sort: 'size', only });
@@ -255,7 +257,7 @@ export async function showRemovable(group) {
   const list = suggestions(S.data, S.edits).filter((g) => !group || g.title === group);
   showOnly({ name: group || 'Suggestions', keys: new Set(list.flatMap((g) => g.items).map(keyOf)) });
 }
-export const showEdited = () => showOnly({ name: 'Removed or changed', keys: new Set(S.edits.keys()) });
+export const showEdited = () => showOnly({ name: 'Changes', keys: new Set(S.edits.keys()) });
 
 export function finishProblem(p, on) {
   const { [p.id]: was, ...done } = S.done;
@@ -268,8 +270,10 @@ export async function continueTrimmed() {
   await saves;
   if (S.saving) return;
   try {
-    const r = await post('/api/copy', { id });
-    if (S.id === id) set({ focus: { type: 'copy', r } });
+    const r = await post('/api/continue', { id });
+    if (S.id !== id) return;
+    set({ focus: { type: 'copy', r } });
+    if (r.opened) setOpened();
   } catch (e) {
     if (S.id === id) set({ error: `Could not make the smaller version: ${e.message}` });
   }

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { contextView, findings } from '../lib/analyze.mjs';
 import { demoDisk, HOME, writeDemo } from '../lib/demo.mjs';
-import { MARK } from '../lib/edit.mjs';
+import { isUntouched, MARK } from '../lib/edit.mjs';
 import { readNotes, saveNotes, trimmedCopy } from '../lib/notes.mjs';
 import { Session, summarizeBlocks } from '../lib/session.mjs';
 import { keyOf } from '../web/src/lib/format.js';
@@ -35,12 +35,12 @@ test('what was removed is still there after a restart', async () => {
   const edits = [...remove(all.slice(0, 2)), { ...all[2].edit, action: 'replace', text: 'short' }];
   await saveNotes(notes, 'abc/agent-1', { edits, done: { idle: { count: 2, tokens: 5 } } });
   const back = await readNotes(notes, 'abc/agent-1');
-  assert.deepEqual(back, { edits, done: { idle: { count: 2, tokens: 5 } } });
+  assert.deepEqual(back, { edits, done: { idle: { count: 2, tokens: 5 } }, opened: null });
   assert.deepEqual(
     [...editMap(back.edits).keys()],
     edits.map((edit) => keyOf({ edit })),
   );
-  assert.deepEqual(await readNotes(notes, 'other'), { edits: [], done: {} });
+  assert.deepEqual(await readNotes(notes, 'other'), { edits: [], done: {}, opened: null });
 });
 test('saving one thing keeps the other, also when both come at once', async () => {
   await Promise.all([
@@ -73,11 +73,14 @@ test('the smaller version is made once, and again only after a change', async ()
   await saveNotes(notes, 'copy', { edits: remove(all.slice(0, 3)) });
   const two = await trimmedCopy(notes, copies, 'copy', file);
   assert.notEqual(two.file, one.file);
-  // Claude Code went on in the second file: it stays, and the next version is a new one.
+  // Claude Code went on in it: asking again leads back there, and nothing it wrote is lost.
+  const tail = () => fs.readFileSync(two.file, 'utf8').slice(-400);
+  assert.equal(isUntouched(tail()), true);
+  assert.equal(isUntouched(tail().replace('smaller version', 'edited copy')), true);
   fs.appendFileSync(two.file, '{"type":"x"}\n');
-  const three = await trimmedCopy(notes, copies, 'copy', file);
-  assert.notEqual(three.file, two.file);
-  assert.ok(fs.readFileSync(two.file, 'utf8').endsWith('{"type":"x"}\n'));
+  assert.equal(isUntouched(tail()), false);
+  assert.equal((await trimmedCopy(notes, copies, 'copy', file)).file, two.file);
+  assert.ok(tail().endsWith('{"type":"x"}\n'));
   assert.deepEqual(fs.readFileSync(file), before); // the conversation itself is never written to
   await saveNotes(notes, 'copy', { edits: [] });
   await assert.rejects(trimmedCopy(notes, copies, 'copy', file), /Nothing to change/);

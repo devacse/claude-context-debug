@@ -18,8 +18,10 @@ import { stepsFor } from './lib/fix.mjs';
 import { fileFor, plan, preview, proposal } from './lib/plan.mjs';
 import { costliest, diagnose, PARTS, profile } from './lib/profile.mjs';
 import { agentFiles, agentMeta, agentsOf } from './lib/agents.mjs';
+import { isUntouched } from './lib/edit.mjs';
 import { readNotes, saveNotes, trimmedCopy } from './lib/notes.mjs';
-import { ALL, everywherePage, itemsFor, projectList, projectPage } from './lib/project.mjs';
+import { canOpen, openClaude } from './lib/terminal.mjs';
+import { ALL, everywherePage, folderName, itemsFor, projectList, projectPage } from './lib/project.mjs';
 import { Session, skillLines } from './lib/session.mjs';
 import { change } from './lib/settings.mjs';
 import { tighten } from './lib/tighten.mjs';
@@ -96,6 +98,15 @@ function runUsageScan() {
   });
 }
 
+async function lastBytes(file, size) {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const n = Math.min(size, 1000);
+    return (await fh.read(Buffer.alloc(n), 0, n, size - n)).buffer.toString('utf8');
+  } finally {
+    await fh.close();
+  }
+}
 async function listSessions() {
   const rows = [];
   for (const d of await fs.promises.readdir(ROOT, { withFileTypes: true }).catch(() => [])) {
@@ -111,6 +122,15 @@ async function listSessions() {
       r.size = st?.size || 0;
     }),
   );
+  // Smaller versions live in this tool's folder. They are conversations of their own once Claude Code went on in them.
+  for (const f of await fs.promises.readdir(EDITS).catch(() => [])) {
+    const file = path.join(EDITS, f);
+    const st = await fs.promises.stat(file).catch(() => null);
+    if (!f.endsWith('.jsonl') || !st || isUntouched(await lastBytes(file, st.size))) continue;
+    const r = { id: f.slice(0, -6), file, mtime: st.mtimeMs, size: st.size };
+    const { cwd } = await headOf(r);
+    if (cwd) rows.push({ ...r, project: folderName(cwd) });
+  }
   rows.sort((a, b) => b.mtime - a.mtime);
   for (const r of rows) known.set(r.id, r);
   return Promise.all(
@@ -264,7 +284,7 @@ const routes = {
       })),
       agents: isAgent ? 0 : (await agentFiles(s.file)).length,
       agent: isAgent ? await agentMeta(s.file).then((m) => ({ name: m.description || m.name, type: m.agentType })) : null,
-      notes: { edits: notes.edits.filter((e) => validRefs(s, e.refs)), done: notes.done },
+      notes: { edits: notes.edits.filter((e) => validRefs(s, e.refs)), done: notes.done, opened: notes.opened },
     };
   },
   '/api/project': async (q) => {
@@ -355,16 +375,23 @@ const routes = {
 };
 
 const actions = {
-  '/api/notes': async ({ id, edits, done }) => {
+  '/api/notes': async ({ id, edits, done, opened }) => {
     const s = await load(id);
     if (!s) return null;
     if (Array.isArray(edits) && edits.some((e) => !validRefs(s, e?.refs || []))) throw new Error('Bad edit list');
-    return saveNotes(NOTES, id, { edits, done });
+    return saveNotes(NOTES, id, { edits, done, opened });
   },
-  '/api/copy': async ({ id }) => {
+  // Makes the smaller version and opens Claude Code with it. If no window can be opened, the page shows the command.
+  '/api/continue': async ({ id }) => {
     const s = await load(id);
     if (!s) return null;
-    return { ...(await trimmedCopy(NOTES, EDITS, id, s.file)), cwd: s.meta.cwd };
+    const { cwd } = s.meta;
+    const { file, applied } = await trimmedCopy(NOTES, EDITS, id, s.file);
+    if (!canOpen || flags.demo) return { file, applied, cwd, opened: false };
+    return openClaude({ cwd, file }).then(
+      () => ({ file, applied, cwd, opened: true }),
+      (e) => ({ file, applied, cwd, opened: false, why: e.message }),
+    );
   },
   // Switches live capture on or off, or deletes what it saved.
   '/api/capture': async ({ action }) => {
