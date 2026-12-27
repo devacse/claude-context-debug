@@ -245,6 +245,7 @@ const routes = {
     const found = findings(s, view);
     const start = startOf(s, q.get('id'));
     const mainAt = new Map(prof.points.map((p, i) => [p.id, i]));
+    const outcomes = s.outcomes();
     return {
       id: q.get('id'),
       folder: known.get(q.get('id').split('/')[0]).project,
@@ -281,6 +282,7 @@ const routes = {
         stop: r.stop,
         total: r.usage?.total,
         output: r.usage?.output,
+        ...outcomes.get(r.id),
       })),
       subagents: await subagents(q.get('id')),
     };

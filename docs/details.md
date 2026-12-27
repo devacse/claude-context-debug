@@ -16,10 +16,12 @@ Pick a request on the timeline, and every view follows it.
 | **Timeline** (top) | The context by type at every request. Red marks are lost caches, grey marks are compactions. Drag to move through the session |
 | **Composition** | Everything in the selected request as blocks sized by tokens, with the full list underneath. A green line marks what that request added |
 | **Compare** | What changed between two requests, and where the cache had to stop |
-| **Problems** | Where the money went, and problems ranked by cost with a fix for each |
-| **Requests** | Every recorded request, with its size, cost and share read from cache |
+| **Problems** | What went wrong, costliest first. Pick one to see what it is, exactly where it happened and how to fix it; the timeline fades everything else. Costs that need no fix, such as compactions, are listed separately |
+| **Requests** | Every recorded request under the message it answers: what Claude did, its size, cost and share read from cache. Click one for the full response and JSON |
 | **Setup** | What loads before any work, and exactly which items you could leave out |
 | **Details** (right) | The selected request or item in full, and why the cache was lost |
+
+The address in your browser names the conversation, the view and the selected request or problem, so you can bookmark it, reload, and use Back and Forward. A link without a request opens the latest one.
 
 Drag the handles between panels to resize them. Sizes are kept between visits. Double-click a handle to reset it.
 

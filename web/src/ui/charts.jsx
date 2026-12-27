@@ -178,7 +178,27 @@ const Frame = ({ width, L, R, max, Y, count }) =>
   ));
 
 // What the context held at every request, with a mark wherever the cache was lost. Click or drag to move.
-export function Timeline({ width, height: H, points, names, events, at, base, onPick }) {
+function Fade({ places, X, from, to, top, height }) {
+  const wide = places.map(([a, b]) => [Math.max(from, X(a) - 7), Math.min(to, X(b) + 7)]); // a single request would be too thin to see
+  const gaps = [];
+  let x = from;
+  for (const [a, b] of [...wide, [to, to]]) {
+    if (a > x) gaps.push([x, a]);
+    x = Math.max(x, b);
+  }
+  return (
+    <>
+      {gaps.map(([a, b]) => (
+        <rect key={a} x={a} y={top} width={b - a} height={height} className="fill-background" opacity={0.75} />
+      ))}
+      {wide.map(([a, b]) => (
+        <rect key={a} x={a} y={top} width={b - a} height={height} className="fill-danger/10 stroke-danger/50" />
+      ))}
+    </>
+  );
+}
+// "spot" keeps one part bright and fades the rest: { places: [[first, last]] } or { layer }.
+export function Timeline({ width, height: H, points, names, events, at, base, spot, onPick }) {
   const tip = useTip();
   const [over, setOver] = useState(null);
   const [L, R, T, B] = [66, 14, 26, 38]; // the lane under the areas shows what had to be processed
@@ -210,6 +230,7 @@ export function Timeline({ width, height: H, points, names, events, at, base, on
         <path
           key={k}
           d={`M${sum.map(pt).join('L')}L${low.join('L')}Z`}
+          opacity={spot?.layer != null && spot.layer !== k ? 0.2 : 1}
           className={cn('stroke-background stroke-[0.75]', k < names.length ? `fill-${k + 1}` : 'fill-slate-300')}
         />,
       );
@@ -218,6 +239,7 @@ export function Timeline({ width, height: H, points, names, events, at, base, on
       <>
         <Frame width={width} L={L} R={R} max={top} Y={Y} count={3} />
         {layers}
+        {spot?.places && <Fade places={spot.places} X={X} from={L} to={width - R} top={T} height={H - B - T} />}
         <text x={L - 8} y={H - 8} textAnchor="end" className="fill-muted-foreground text-xs">
           Processed
         </text>
@@ -236,7 +258,7 @@ export function Timeline({ width, height: H, points, names, events, at, base, on
         ))}
       </>
     );
-  }, [points, events, width, H, top]);
+  }, [points, events, width, H, top, spot]);
   const near = (e) => {
     const box = e.currentTarget.getBoundingClientRect();
     const i = Math.max(0, Math.min(points.length - 1, Math.round(((e.clientX - box.left - L) / (width - L - R)) * (points.length - 1))));

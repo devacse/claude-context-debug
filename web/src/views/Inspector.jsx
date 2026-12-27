@@ -1,8 +1,10 @@
 import { GitCompare, Pencil, Trash2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { CAUSES, cn, keyOf, labelOf, many, n, pct, slash, toolName, usd, verdict, when } from '@/lib/format.js';
+import { currentProblem } from '@/lib/problems.js';
 import { api, editable, set, show, stage, toggle, useS } from '@/lib/store.js';
 import { Badge, Button, Card, Code, Diff, Dot, Kbd, Segment } from '@/ui';
+import { ProblemDetail } from '@/views/Problems.jsx';
 
 export const Head = ({ children }) => <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4 text-sm">{children}</header>;
 export const Facts = ({ rows }) => (
@@ -304,7 +306,9 @@ export default function Inspector() {
   const d = useS((s) => s.data);
   const at = useS((s) => s.at);
   const info = useS((s) => s.info);
+  const problem = useS((s) => s.tab === 'problems' && currentProblem(s.data, s.problem));
   const inner = () => {
+    if (problem) return <ProblemDetail p={problem} />;
     if (f.type === 'item') return <Item key={`${i(f.i)}`} i={f.i} />;
     if (f.type === 'setup-diff') return <SetupDiff f={f} />;
     if (f.type === 'done')

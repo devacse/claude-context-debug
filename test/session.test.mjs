@@ -114,6 +114,29 @@ test('rebuilds the last request, including multi-line assistant messages', async
   assert.ok(Math.abs(total - 3500) < 20, `items add up to ${total}`);
 });
 
+test('each request says what it led to, and which message it answers', async () => {
+  const s = await make('outcomes.jsonl', text(fixture()));
+  assert.deepEqual(
+    [...s.outcomes()],
+    [
+      ['r1', { asked: 'read a.txt twice', text: 'ok', calls: [{ name: 'Read', target: 'a.txt' }], more: 0 }],
+      ['r2', { asked: null, text: null, calls: [{ name: 'Read', target: 'a.txt' }], more: 0 }],
+      ['r3', { asked: null, text: 'done', calls: [], more: 0 }],
+    ],
+  );
+});
+test('only a message the user wrote counts as asked', async () => {
+  const change = (patch) => fixture().map((r) => (r.uuid === 'u1' ? { ...r, ...patch } : r));
+  const asked = async (name, rows) => (await make(name, text(rows))).outcomes().get('r1').asked;
+  assert.equal(await asked('human.jsonl', change({ origin: { kind: 'human' } })), 'read a.txt twice');
+  assert.equal(await asked('meta.jsonl', change({ isMeta: true })), null);
+  assert.equal(await asked('notice.jsonl', change({ origin: { kind: 'task-notification' } })), null);
+  assert.equal(await asked('command.jsonl', change({ message: { role: 'user', content: '<command-name>/clear</command-name>' } })), null);
+});
+test('a request without a reply has an empty outcome', async () => {
+  const s = await make('unanswered.jsonl', text(fixture().slice(0, -1)));
+  assert.deepEqual(s.outcomes().get('r3'), { asked: null, text: null, calls: [], more: 0 });
+});
 test('flags a repeated result once and keeps the newest copy', async () => {
   const s = await make('b.jsonl', text(fixture()));
   const v = contextView(s);

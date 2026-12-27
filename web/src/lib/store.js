@@ -1,5 +1,6 @@
 // One small store. "at" is the selected request; every view follows it.
 import { useSyncExternalStore } from 'react';
+import { fromAddress, toAddress } from './address.js';
 import { keyOf, same } from './format.js';
 
 const blank = () => ({
@@ -9,6 +10,7 @@ const blank = () => ({
   focus: null,
   edits: new Map(),
   base: null,
+  problem: null,
   cmp: null,
   cuts: null,
   trim: null,
@@ -42,7 +44,46 @@ export const get = () => S;
 export const set = (patch) => {
   S = { ...S, ...patch };
   for (const f of subs) f();
+  syncAddress();
 };
+
+// The address follows the page. Another view or conversation is a step for the Back button; moving between requests is not.
+let shown = null;
+let place = null;
+let going = false;
+let later;
+function syncAddress() {
+  if (going || !(S.id || S.folder)) return;
+  const next = toAddress({ ...S, traffic: S.folder === TRAFFIC, last: S.data ? S.data.profile.points.length - 1 : null });
+  const here = S.folder || `${S.id} ${S.tab}`;
+  clearTimeout(later);
+  if (next === shown) return;
+  if (place && here !== place) history.pushState(null, '', `#${next}`);
+  else {
+    later = setTimeout(() => history.replaceState(null, '', `#${(shown = next)}`), 200); // browsers limit how often this may run
+    place = here;
+    return;
+  }
+  [shown, place] = [next, here];
+}
+// Goes where an address says: at the start, with Back and Forward, or when it was typed in.
+export function go(hash) {
+  const to = fromAddress(hash);
+  clearTimeout(later);
+  going = true;
+  if (to.traffic) openTraffic();
+  else if (to.folder) openFolder(to.folder);
+  else if (to.id && to.id !== S.id) open(to.id, to);
+  else if (to.id) {
+    set({ base: to.base, problem: to.problem });
+    if (S.folder || (to.tab && to.tab !== S.tab)) show(to.tab || S.tab);
+    seek(to.at ?? Infinity);
+  }
+  going = false;
+  shown = hash.replace(/^#/, '');
+  place = S.folder || `${S.id} ${S.tab}`;
+  syncAddress(); // the page may have refused to leave, or the address was incomplete
+}
 const sub = (f) => {
   subs.add(f);
   return () => subs.delete(f);
@@ -67,11 +108,20 @@ export async function refreshSessions() {
   if (S.id && was && was !== info.usage.state) await load();
 }
 let events;
-export async function open(id) {
+export async function open(id, { tab, at = null, base = null, problem = null } = {}) {
   if (S.edits.size && id !== S.id)
     return set({ finder: false, error: 'Create the copy or discard your changes before you open another conversation.' });
-  set({ ...blank(), id, folder: null, page: null, finder: false, tab: S.tab === 'agents' ? 'composition' : S.tab });
-  location.hash = id;
+  set({
+    ...blank(),
+    id,
+    folder: null,
+    page: null,
+    finder: false,
+    tab: tab || (S.tab === 'agents' ? 'composition' : S.tab),
+    at,
+    base,
+    problem,
+  });
   events?.close();
   await load();
   events = new EventSource(`/api/stream?${new URLSearchParams({ id })}`);
@@ -139,7 +189,6 @@ export const setBase = (base) => {
   loadCompare();
 };
 export function show(tab) {
-  if (S.folder && S.id) location.hash = S.id;
   set({ folder: null, page: null, tab, focus: tab === 'composition' ? S.focus : { type: 'request' } });
   if (tab === 'compare') {
     set({ cmp: null });
@@ -220,7 +269,6 @@ let watching = 0;
 export async function openTraffic() {
   if (S.edits.size) return set({ error: 'Create the copy or discard your changes before you leave this conversation.' });
   if (S.folder !== TRAFFIC) set({ folder: TRAFFIC, page: null, change: null, finder: false });
-  location.hash = 'traffic';
   const mine = ++watching;
   while (S.folder === TRAFFIC && mine === watching) {
     if (!S.page?.busy) await capture(() => api('/api/capture'));
@@ -256,7 +304,6 @@ export function runCapture(action) {
 export async function openFolder(folder) {
   if (S.edits.size) return set({ error: 'Create the copy or discard your changes before you leave this conversation.' });
   if (S.folder !== folder) set({ folder, page: null, change: null, cuts: null, finder: false });
-  location.hash = `folder=${folder}`;
   try {
     const page = await api('/api/project', { id: folder });
     if (S.folder !== folder) return;

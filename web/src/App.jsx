@@ -20,10 +20,12 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { CAUSES, cn, compact, keyOf, many, n, pct, usd, when } from '@/lib/format.js';
 import { onKey, SHORTCUTS } from '@/lib/keys.js';
+import { currentProblem, placesOf } from '@/lib/problems.js';
 import {
   baseOf,
   createCopy,
   get,
+  go,
   nextMark,
   open,
   openFolder,
@@ -64,7 +66,7 @@ function useWide() {
 const VIEWS = {
   composition: ['Composition', LayoutDashboard, Composition],
   compare: ['Compare', GitCompare, Compare],
-  problems: ['Problems', CircleAlert, Problems, (d) => d.problems.length],
+  problems: ['Problems', CircleAlert, Problems, (d) => d.problems.filter((p) => !p.normal).length],
   requests: ['Requests', List, Requests],
   setup: ['Setup', SlidersHorizontal, Setup],
   agents: ['Agents', Bot, Agents, (d) => d.subagents.length],
@@ -78,7 +80,7 @@ function Views({ rail }) {
         {Object.entries(VIEWS)
           .filter(([k]) => k !== 'agents' || d?.subagents.length > 0)
           .map(([k, [name, icon, , count]]) => (
-            <Tab key={k} value={k} icon={icon} rail={rail} disabled={!d} count={d && count ? n(count(d)) : null}>
+            <Tab key={k} value={k} icon={icon} rail={rail} disabled={!d} count={(d && count?.(d)) || null}>
               {name}
             </Tab>
           ))}
@@ -320,8 +322,15 @@ function Stats() {
   );
 }
 function Track() {
-  const { data: d, at, tab, base } = useS((s) => s);
+  const { data: d, at, tab, base, problem } = useS((s) => s);
   const { points, events } = d.profile;
+  // On the Problems page only the part that the chosen problem is about stays bright.
+  const spot = useMemo(() => {
+    const p = tab === 'problems' && currentProblem(d, problem);
+    if (!p) return null;
+    const places = placesOf(d, p);
+    return p.id === 'startup' ? { layer: 0 } : places.length ? { places } : null;
+  }, [d, tab, problem]);
   const [ref, size] = useSize();
   const marks = useMemo(() => events.map((e) => ({ ...e, title: CAUSES[e.cause] })), [events]);
   const used = useMemo(() => new Set(points.flatMap((p) => (p.parts || []).flatMap((v, k) => (v ? [k] : [])))), [points]);
@@ -371,6 +380,7 @@ function Track() {
           events={marks}
           at={at}
           base={tab === 'compare' ? baseOf({ base, at }) : null}
+          spot={spot}
           onPick={seek}
         />
       </div>
@@ -487,17 +497,18 @@ export default function App() {
   const wide = useWide();
   const single = useS((s) => (s.data?.profile.points.length || 0) < 2);
   useEffect(() => {
+    const onAddress = () => go(location.hash);
     addEventListener('keydown', onKey);
+    addEventListener('popstate', onAddress);
     refreshSessions()
       .then(() => {
-        const start = decodeURIComponent(location.hash.slice(1)) || get().sessions[0]?.id;
-        if (start === 'traffic') return openTraffic();
-        return start?.startsWith('folder=') ? openFolder(start.slice(7)) : start && open(start);
+        go(location.hash.slice(1) || get().sessions[0]?.id || '');
       })
       .catch((e) => set({ loadError: e.message }));
     const t = setInterval(() => refreshSessions().catch(() => {}), 5000);
     return () => {
       removeEventListener('keydown', onKey);
+      removeEventListener('popstate', onAddress);
       clearInterval(t);
     };
   }, []);

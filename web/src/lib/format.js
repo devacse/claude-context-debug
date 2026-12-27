@@ -144,35 +144,60 @@ export function verdict(e) {
     unknown: 'The records do not show why.',
   }[e.cause];
 }
+// Each problem in plain words: what it is, what it did, and what to do about it.
+const again = (p) => `${n(p.tokens)} tokens had to be processed again instead of being read from the cache.`;
+const times = (x) => (x === 1 ? 'once' : `${n(x)} times`);
 export const ADVICE = {
-  startup: (p) => [
-    `${n(p.tokens)} tokens load before any work.${p.resent.length ? ` The skill, agent and server lists were sent again in full ${many(p.resent.length, 'time')}${p.compacted ? `, ${p.compacted === p.resent.length ? 'each time' : `${n(p.compacted)} of them`} after a compaction` : ''}.` : ''}`,
-    'Leave out tools, servers and agents you do not use.',
-  ],
-  long: (p) => [
-    `${many(p.count, 'request')} went over this size. The peak was ${compact(p.tokens)}.`,
-    'Compact or start a new session when a task is done. The autoCompactWindow setting compacts earlier by default, but earlier compaction can lose detail.',
-  ],
-  idle: (p) => [
-    `${many(p.count, 'break')}. Afterwards ${n(p.tokens)} tokens had to be processed again.`,
-    'Run /compact before a long break. If the next task is unrelated, start a new session.',
-  ],
-  setup: (p) => [
-    `${many(p.count, 'time')}. Changed: ${shortTools(p.names) || 'not recorded'}.`,
-    'Connect browsers and servers before the first message.',
-  ],
-  model: (p) => [
-    `${many(p.count, 'time')}. Each model has its own cache, so ${n(p.tokens)} tokens were processed again.`,
-    'Switch models at the start of a task or right after a compaction.',
-  ],
-  history: (p) => [`${many(p.count, 'time')}. Everything after the change was processed again.`, 'This can follow a rewind or an edit.'],
-  compaction: (p) => [
-    `${many(p.count, 'compaction')}, from a peak of ${compact(p.peak)}. This is the cost of writing the shorter context.`,
-    'Usually worth paying, because later requests get smaller.',
-  ],
-  unknown: (p) => [`${many(p.count, 'time')}. The records do not show why.`, 'Open a request below to look at it yourself.'],
-  removable: (p) => [
-    `About ${n(p.tokens)} tokens are repeated, outdated, failed, or large and old. Simple rules found them, so check before you remove.`,
-    'Remove them in a copy of the session.',
-  ],
+  startup: (p) =>
+    p.normal
+      ? {
+          title: `${compact(p.total)} tokens of setup in every request`,
+          note: `Tools, skills and instructions load before any work, and went along with ${many(p.count, 'request')}.`,
+          fix: 'Nothing in it is clearly unused, or there is too little history in this folder to say.',
+        }
+      : {
+          title: `${compact(p.tokens)} tokens of unused setup in every request`,
+          note: `${many(p.unused, 'item')} loaded at the start but were not used in this folder in the last 30 days. They went along with ${many(p.count, 'request')}.${p.again ? ` The full lists were also sent again ${times(p.again)}.` : ''}`,
+          fix: 'Switch them off for this folder. They still work in your other folders.',
+        },
+  long: (p) => ({
+    title: `${many(p.count, 'request')} with more than ${compact(p.above)} tokens`,
+    note: `The conversation grew to ${compact(p.tokens)} tokens, and every request sends all of it again.`,
+    fix: 'Compact or start a new session when a task is done. The autoCompactWindow setting compacts earlier by itself, but earlier compaction can lose detail.',
+  }),
+  idle: (p) => ({
+    title: p.count === 1 ? 'A long break let the cache expire' : `${n(p.count)} long breaks let the cache expire`,
+    note: again(p),
+    fix: 'Run /compact before a long break. If the next task is unrelated, start a new session.',
+  }),
+  setup: (p) => ({
+    title: `Tools changed ${times(p.count)} during the conversation`,
+    note: `${again(p)} Changed: ${shortTools(p.names) || 'not recorded'}.`,
+    fix: 'Connect browsers and servers before the first message.',
+  }),
+  model: (p) => ({
+    title: `The model was switched ${times(p.count)}`,
+    note: `Each model has its own cache, so ${again(p)}`,
+    fix: 'Switch models at the start of a task or right after a compaction.',
+  }),
+  history: (p) => ({
+    title: `Earlier messages changed ${times(p.count)}`,
+    note: `${again(p)} The cache stops at the first change.`,
+    fix: 'This can follow a rewind or an edit. Starting a new session avoids it.',
+  }),
+  compaction: (p) => ({
+    title: many(p.count, 'compaction'),
+    note: `Claude Code shortened the conversation, from a peak of ${compact(p.peak)} tokens. This is the cost of writing the shorter one.`,
+    fix: 'Usually worth paying, because every later request gets smaller.',
+  }),
+  unknown: (p) => ({
+    title: `The cache was lost ${times(p.count)} for an unknown reason`,
+    note: `${again(p)} The records do not show why.`,
+    fix: 'Pick a request below and compare it with the one before.',
+  }),
+  removable: (p) => ({
+    title: `${compact(p.tokens)} tokens in the context now could go`,
+    note: 'They are repeated, outdated, failed, or large and old. Simple rules found them, so check before you remove.',
+    fix: 'Remove them in a copy of the conversation.',
+  }),
 };
