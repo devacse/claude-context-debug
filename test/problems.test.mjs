@@ -42,12 +42,18 @@ test('every problem can be put into words', () => {
     for (const key of ['title', 'note', 'fix']) assert.match(words[key], /^(?!.*(undefined|NaN)).{8,}/, `${p.id} ${key}`);
   }
 });
-test('the first real problem is open, unless another was chosen', () => {
-  const d = { problems: [{ id: 'startup', normal: true }, { id: 'idle' }] };
-  assert.equal(currentProblem(d, null).id, 'idle');
-  assert.equal(currentProblem(d, 'startup').id, 'startup');
-  assert.equal(currentProblem(d, 'gone').id, 'idle');
-  assert.equal(currentProblem({ problems: [] }, null), undefined);
+test('the first open problem is shown, unless another was chosen', () => {
+  const S = (
+    problem,
+    problems = [
+      { id: 'startup', normal: true },
+      { id: 'idle', events: [1], tokens: 1 },
+    ],
+  ) => ({ data: { problems }, problem, edits: new Map(), done: {} });
+  assert.equal(currentProblem(S(null)).id, 'idle');
+  assert.equal(currentProblem(S('startup')).id, 'startup');
+  assert.equal(currentProblem(S('gone')).id, 'idle');
+  assert.equal(currentProblem(S(null, [])), undefined);
 });
 test('places are runs of neighbouring requests', () => {
   const d = { profile: { points: [1, 9, 9, 1, 9].map((total) => ({ total })) } };

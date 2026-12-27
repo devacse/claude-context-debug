@@ -117,7 +117,15 @@ test('only the tool’s own page may ask for a change', async () => {
     { ...own(), host: 'evil.example' },
     { ...own(), host: `evil.example:${port}` },
   ];
-  for (const route of ['/api/change/preview', '/api/change/apply', '/api/change/undo', '/api/tighten', '/api/trim', '/api/edit']) {
+  for (const route of [
+    '/api/change/preview',
+    '/api/change/apply',
+    '/api/change/undo',
+    '/api/tighten',
+    '/api/trim',
+    '/api/notes',
+    '/api/copy',
+  ]) {
     for (const headers of refused) assert.equal((await post(route, change, headers)).status, 403, `${route} ${JSON.stringify(headers)}`);
   }
   assert.equal(fs.existsSync(target()), false);

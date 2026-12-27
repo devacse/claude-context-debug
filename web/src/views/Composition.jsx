@@ -1,10 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, ArrowUp, Pencil, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/cn.js';
 import { brief, compact, keyOf, labelOf, many, n, nameOf, same, tileName, usd } from '@/lib/format.js';
 import { keys } from '@/lib/keys.js';
-import { isNew, look, seek, set, toggle, toggleAll, useS } from '@/lib/store.js';
+import { continueTrimmed, isNew, look, redoAll, saveAgain, seek, set, showEdited, toggle, toggleAll, undoAll, useS } from '@/lib/store.js';
+import { savings } from '@/lib/trim.js';
 import { Button, Checkbox, Dot, Empty, Input } from '@/ui';
 import { Meter, Treemap, useSize } from '@/ui/charts.jsx';
 import { Split } from '@/ui/split.jsx';
@@ -106,6 +107,67 @@ function List({ items, view, edits, focus, sort }) {
   );
 }
 
+// What was removed so far. It is saved already; the only thing left to do is to use it.
+function Saved() {
+  const { data: d, edits, undone, saving } = useS((s) => s);
+  const [busy, setBusy] = useState(false);
+  const { count, saved } = useMemo(() => savings(d, edits), [d, edits]);
+  if (!edits.size && !undone && !saving) return null;
+  const failed = saving && saving !== 'busy';
+  const total = d.context.exact || d.context.items.reduce((a, i) => a + i.tokens, 0);
+  return (
+    <div
+      role="status"
+      className={cn(
+        'flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5',
+        failed ? 'bg-danger-soft' : edits.size ? 'bg-success-soft' : 'bg-canvas',
+      )}
+    >
+      <div className="min-w-0 flex-1 basis-64">
+        {failed ? (
+          <b className="font-semibold text-danger">Your last change is not saved: {saving}</b>
+        ) : edits.size ? (
+          <b className="font-semibold">
+            {many(count, 'change')}: {compact(total)} → {compact(total - saved)} tokens
+          </b>
+        ) : (
+          <b className="font-semibold">Everything is back</b>
+        )}
+        {!failed && (
+          <p className="text-xs leading-4 text-soft">
+            {saving ? 'Saving…' : 'Saved.'}
+            {edits.size > 0 && ' Used once you continue from this version. The original stays as it is.'}
+          </p>
+        )}
+      </div>
+      {failed ? (
+        <Button onClick={saveAgain}>Try again</Button>
+      ) : edits.size ? (
+        <span className="flex flex-wrap gap-1.5">
+          <Button variant="ghost" onClick={showEdited}>
+            Show them
+          </Button>
+          <Button variant="ghost" onClick={undoAll}>
+            Put all back
+          </Button>
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await continueTrimmed();
+              setBusy(false);
+            }}
+          >
+            {busy ? 'Preparing…' : 'Continue from this version'}
+          </Button>
+        </span>
+      ) : (
+        undone && <Button onClick={redoAll}>Remove them again</Button>
+      )}
+    </div>
+  );
+}
 export default function Composition() {
   const S = useS((s) => s);
   const { data: d, view, edits, focus, part, find, newOnly, only, sort, at } = S;
@@ -140,7 +202,7 @@ export default function Composition() {
   );
   const items = useMemo(() => {
     let x = all || [];
-    if (only) x = x.filter((i) => i.edit && only.has(keyOf(i)));
+    if (only) x = x.filter((i) => i.edit && only.keys.has(keyOf(i)));
     if (part != null) x = x.filter((i) => i.part === part);
     if (newOnly) x = x.filter((i) => isNew(view, i));
     if (find) {
@@ -187,6 +249,7 @@ export default function Composition() {
   );
   return (
     <div className={cn('flex h-full flex-col transition-opacity', S.busy && view.i !== at && 'opacity-50')}>
+      <Saved />
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-4 py-2">
         {parts.map((p) =>
           chip(
@@ -216,13 +279,13 @@ export default function Composition() {
               true,
               () => set({ only: null }),
               <>
-                Suggestions
+                {only.name}
                 <X className="size-3" />
               </>,
             )}
             {able.length > 0 && (
               <Button size="sm" variant={off ? 'outline' : 'primary'} onClick={() => toggleAll(able, off)}>
-                {off ? 'Keep all' : `Remove all ${n(able.length)}`}
+                {off ? 'Put all back' : `Remove all ${n(able.length)}`}
               </Button>
             )}
           </>

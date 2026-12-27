@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { apply, hashOf, history, undo } from '../lib/changes.mjs';
+import { apply, hashOf, history, undo, replace } from '../lib/changes.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxchg-'));
 test.after(() => fs.rmSync(dir, { recursive: true }));
@@ -135,4 +135,17 @@ test('a settings file the change created goes away on undo, unless something els
   fs.writeFileSync(gone, '{ broken');
   await assert.rejects(undo(store, four.id), /not valid JSON/);
   assert.equal(read(gone), '{ broken');
+});
+
+test('a file that is held for a moment is still saved, and a real refusal is reported', async () => {
+  const refuse = (times, code) => {
+    let left = times;
+    return async () => {
+      if (left-- > 0) throw Object.assign(new Error(code), { code });
+      return 'saved';
+    };
+  };
+  assert.equal(await replace('a', 'b', refuse(3, 'EPERM')), 'saved');
+  await assert.rejects(replace('a', 'b', refuse(1, 'ENOSPC')), /ENOSPC/);
+  await assert.rejects(replace('a', 'b', refuse(99, 'EBUSY')), /EBUSY/);
 });

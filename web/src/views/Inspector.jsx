@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/cn.js';
 import { CAUSES, keyOf, labelOf, many, n, pct, slash, toolName, usd, verdict, when } from '@/lib/format.js';
 import { currentProblem } from '@/lib/problems.js';
+import { savings } from '@/lib/trim.js';
 import { api, editable, set, show, stage, toggle, useS } from '@/lib/store.js';
 import { Badge, Button, Card, Code, Diff, Dot, Kbd, Segment } from '@/ui';
+import { AgentDetail, currentAgent } from '@/views/Agents.jsx';
 import { ProblemDetail } from '@/views/Problems.jsx';
 
 export const Head = ({ children }) => <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4 text-sm">{children}</header>;
@@ -205,9 +207,7 @@ function Item({ i }) {
       <Head>
         <Dot part={i.part} />
         <h2 className="truncate font-semibold">{labelOf(i)}</h2>
-        {edit && (
-          <Badge tone={edit.action === 'replace' ? 'brand' : 'danger'}>{edit.action === 'replace' ? 'Changed' : 'Will be removed'}</Badge>
-        )}
+        {edit && <Badge tone={edit.action === 'replace' ? 'brand' : 'danger'}>{edit.action === 'replace' ? 'Changed' : 'Removed'}</Badge>}
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">{names[i.part]}</span>
       </Head>
       <div className="max-h-[55%] shrink-0 space-y-3 overflow-y-auto p-4">
@@ -223,7 +223,7 @@ function Item({ i }) {
           {editing ? (
             <>
               <Button variant="primary" onClick={keep}>
-                Keep this change
+                Save change
               </Button>
               <Button onClick={() => setEditing(false)}>Cancel</Button>
             </>
@@ -231,7 +231,7 @@ function Item({ i }) {
             <>
               <Button onClick={() => toggle(live)}>
                 {edit ? <Undo2 /> : <Trash2 />}
-                {edit ? 'Undo change' : i.kind === 'tool_use' ? 'Remove long inputs' : 'Remove'}
+                {edit ? 'Put back' : i.kind === 'tool_use' ? 'Remove long inputs' : 'Remove'}
                 <Kbd>X</Kbd>
               </Button>
               {['text', 'tool_result'].includes(i.kind) && text != null && (
@@ -302,29 +302,45 @@ const Body = ({ title, children }) => (
     <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">{children}</div>
   </>
 );
+function Continue({ r }) {
+  const { data: d, edits, sessions, id } = useS((s) => s);
+  const { payback } = savings(d, edits);
+  const running = sessions.find((x) => x.id === id)?.live;
+  return (
+    <Body title="Continue from the smaller version">
+      {running && (
+        <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">
+          This conversation is still open in Claude Code. That window keeps the full context, so finish or close it first.
+        </p>
+      )}
+      <p className="font-medium">Run this in a terminal:</p>
+      <Code>{`${r.cwd ? `cd "${slash(r.cwd)}"\n` : ''}claude --resume "${slash(r.file)}"`}</Code>
+      <p>
+        {many(r.applied, 'change')} made, and the file passed its structure checks.
+        {payback && ` It pays back after about ${many(payback, 'request')}, or at once after a long break.`}
+      </p>
+      <p className="text-muted-foreground">
+        Experimental: this depends on Claude Code’s internal format, last checked with version 2.1.358. Claude may lose earlier hidden
+        reasoning. The file holds your conversation, so delete it when you no longer need it.
+      </p>
+    </Body>
+  );
+}
 export default function Inspector() {
   const f = useS((s) => s.focus) || { type: 'request' };
   const d = useS((s) => s.data);
   const at = useS((s) => s.at);
   const info = useS((s) => s.info);
-  const problem = useS((s) => s.tab === 'problems' && currentProblem(s.data, s.problem));
+  const S = useS((s) => s);
+  const problem = S.tab === 'problems' && currentProblem(S);
+  const agent = S.tab === 'agents' && currentAgent(S);
   const inner = () => {
     if (problem) return <ProblemDetail p={problem} />;
+    if (agent) return <AgentDetail a={agent} key={agent.id} />;
+    if (S.tab === 'agents') return <Body title="Agents" />;
     if (f.type === 'item') return <Item key={`${i(f.i)}`} i={f.i} />;
     if (f.type === 'setup-diff') return <SetupDiff f={f} />;
-    if (f.type === 'done')
-      return (
-        <Body title="Edited copy created">
-          <p>{many(f.r.applied, 'change')} made. The copy passed its structure checks. Your original session was not touched.</p>
-          <p className="font-medium">Continue from the copy:</p>
-          <Code>{`${f.r.cwd ? `cd "${slash(f.r.cwd)}"\n` : ''}claude --resume "${slash(f.r.file)}"`}</Code>
-          <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">
-            Experimental: this depends on Claude Code’s internal session format, last checked with version 2.1.358. Claude may lose earlier
-            hidden reasoning, because it is tied to the original text.
-          </p>
-          <p className="text-muted-foreground">The copy is private data. Delete the file when you no longer need it.</p>
-        </Body>
-      );
+    if (f.type === 'copy') return <Continue r={f.r} />;
     const r = f.type === 'call' ? f.r : d.requests.find((x) => x.main === at);
     if (!r)
       return (

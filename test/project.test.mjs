@@ -26,7 +26,7 @@ test.before(async () => {
   const projects = disk(`${HOME}/.claude/projects`);
   const entries = [];
   for (const dir of fs.readdirSync(projects))
-    for (const f of fs.readdirSync(path.join(projects, dir)))
+    for (const f of fs.readdirSync(path.join(projects, dir)).filter((x) => x.endsWith('.jsonl')))
       entries.push({
         file: path.join(projects, dir, f),
         dir,

@@ -1,63 +1,88 @@
-import { ArrowRight, CircleAlert, CircleCheck, GitCompare, Lightbulb } from 'lucide-react';
+import { ArrowRight, Check, CircleAlert, CircleCheck, GitCompare, Lightbulb, Undo2 } from 'lucide-react';
 import { cn } from '@/lib/cn.js';
 import { ADVICE, compact, many, n, nameOf, pct, usd, verdict, when } from '@/lib/format.js';
-import { currentProblem, placesOf } from '@/lib/problems.js';
-import { look, seek, set, show, showRemovable, useS } from '@/lib/store.js';
+import { currentProblem, placesOf, problemsOf } from '@/lib/problems.js';
+import { finishProblem, look, seek, set, show, showRemovable, useS } from '@/lib/store.js';
+import { suggestions } from '@/lib/trim.js';
 import { Button, Card, Dot, Empty } from '@/ui';
 import { suggested } from '@/views/Items.jsx';
 
-const price = (p) => (p.cost == null ? `${compact(p.tokens)} tokens` : usd(p.cost));
+const price = (p) => (p.fixed ? '' : p.cost == null ? `${compact(p.tokens)} tokens` : usd(p.cost));
+const Finish = ({ p, closed, className }) => (
+  <Button
+    size="sm"
+    className={className}
+    title={closed ? 'Count it as a problem again' : 'Take it off the list. It comes back if it happens again'}
+    onClick={() => finishProblem(p, !closed)}
+  >
+    {closed ? <Undo2 /> : <Check />}
+    {closed ? 'Reopen' : 'Mark as done'}
+  </Button>
+);
 
 export default function Problems() {
-  const d = useS((s) => s.data);
-  const chosen = currentProblem(
-    d,
-    useS((s) => s.problem),
-  );
+  const S = useS((s) => s);
+  const d = S.data;
+  const chosen = currentProblem(S)?.id;
   const c = d.profile.cost;
   if (!d.problems.length && !c.total) return <Empty>This session is too short to judge.</Empty>;
-  const problems = d.problems.filter((p) => !p.normal);
-  const normal = d.problems.filter((p) => p.normal);
+  const { open, done, normal } = problemsOf(S);
   const row = (p) => {
     const { title, note } = ADVICE[p.id](p);
-    const Icon = p.normal ? CircleCheck : CircleAlert;
+    const closed = done.includes(p);
+    const Icon = p.normal || closed ? CircleCheck : CircleAlert;
     return (
-      <button
+      <div
         key={p.id}
-        type="button"
-        aria-pressed={p === chosen}
-        onClick={() => set({ problem: p.id })}
         className={cn(
-          'grid w-full grid-cols-[20px_minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-left outline-none last:border-b-0 focus-visible:bg-brand-soft',
-          p === chosen ? 'bg-brand-soft shadow-[inset_3px_0_0_var(--color-brand)]' : 'hover:bg-canvas',
+          'flex items-start gap-2 border-b pr-3 last:border-b-0',
+          p.id === chosen ? 'bg-brand-soft shadow-[inset_3px_0_0_var(--color-brand)]' : 'hover:bg-canvas',
         )}
       >
-        <Icon className={cn('mt-0.5 size-5', p.normal ? 'text-muted-foreground' : 'text-danger')} />
-        <span className="min-w-0">
-          <span className="block font-semibold">{title}</span>
-          <span className="block text-soft">{note}</span>
-        </span>
-        <span className="text-right">
-          <span className="num block font-semibold">{price(p)}</span>
-          {p.cost != null && c.total > 0 && <span className="block text-xs text-muted-foreground">{pct(p.cost / c.total)} of cost</span>}
-        </span>
-      </button>
+        <button
+          type="button"
+          aria-pressed={p.id === chosen}
+          onClick={() => set({ problem: p.id })}
+          className="grid min-w-0 flex-1 grid-cols-[20px_minmax(0,1fr)_auto] gap-3 py-3 pl-4 text-left outline-none focus-visible:bg-brand-soft"
+        >
+          <Icon className={cn('mt-0.5 size-5', p.normal ? 'text-muted-foreground' : closed ? 'text-success' : 'text-danger')} />
+          <span className="min-w-0">
+            <span className="block font-semibold">{title}</span>
+            <span className="block text-soft">{note}</span>
+          </span>
+          <span className="text-right">
+            <span className="num block font-semibold">{price(p)}</span>
+            {p.cost != null && c.total > 0 && <span className="block text-xs text-muted-foreground">{pct(p.cost / c.total)} of cost</span>}
+          </span>
+        </button>
+        {!p.normal && !p.fixed && <Finish p={p} closed={closed} className="mt-2.5" />}
+      </div>
     );
   };
   return (
     <div className="h-full space-y-2 overflow-y-auto">
       <Card className="overflow-hidden">
         <h3 className="border-b px-4 py-2.5 font-semibold">
-          {problems.length ? `${many(problems.length, 'problem')} in this conversation` : 'No problems found in this conversation'}
+          {open.length
+            ? `${many(open.length, 'problem')} in this conversation`
+            : done.length
+              ? 'No open problems'
+              : 'No problems found in this conversation'}
         </h3>
-        {problems.map(row)}
-        {!problems.length && (
+        {open.map(row)}
+        {!open.length && !done.length && (
           <p className="flex items-center gap-2 px-4 py-3 text-soft">
             <CircleCheck className="size-5 shrink-0 text-success" />
             No avoidable cache losses, no very long context, and nothing to leave out of the setup.
           </p>
         )}
       </Card>
+      {done.length > 0 && (
+        <Card className="overflow-hidden">
+          <h3 className="border-b px-4 py-2.5 font-semibold">Done</h3>
+          {done.map(row)}
+        </Card>
+      )}
       {normal.length > 0 && (
         <Card className="overflow-hidden">
           <h3 className="border-b px-4 py-2.5 font-semibold">Normal costs, nothing to fix</h3>
@@ -155,8 +180,7 @@ const Row = ({ name, note, value, onClick, active }) => {
 };
 const SHOWN = 12;
 export function ProblemDetail({ p }) {
-  const d = useS((s) => s.data);
-  const at = useS((s) => s.at);
+  const { data: d, at, edits } = useS((s) => s);
   const { title, note, fix } = ADVICE[p.id](p);
   const { points, events } = d.profile;
   let heading = 'Where it happened';
@@ -186,7 +210,12 @@ export function ProblemDetail({ p }) {
       }));
   } else if (p.id === 'removable') {
     heading = 'What can go';
-    rows = d.findings.list.map((g) => ({ name: `${g.title} (${n(g.count)})`, note: g.detail, value: n(g.tokens) }));
+    rows = suggestions(d, edits).map((g) => ({
+      name: `${g.title} (${n(g.count)})`,
+      note: g.detail,
+      value: n(g.tokens),
+      go: () => showRemovable(g.title),
+    }));
   }
   const spot = p.events && (p.events.includes(at) ? at : p.events[0]);
   return (
@@ -211,8 +240,8 @@ export function ProblemDetail({ p }) {
             </Button>
           )}
           {p.id === 'removable' && (
-            <Button className="mt-2" variant="primary" onClick={showRemovable}>
-              Show them in Composition
+            <Button className="mt-2" variant="primary" onClick={p.fixed ? () => show('composition') : () => showRemovable()}>
+              {p.fixed ? 'Go to Composition' : 'Look through them'}
               <ArrowRight />
             </Button>
           )}
@@ -221,7 +250,7 @@ export function ProblemDetail({ p }) {
           <Part title={heading}>
             <div className="overflow-hidden rounded-lg border">
               {rows.slice(0, SHOWN).map((r, k) => (
-                <Row key={k} {...r} onClick={r.i == null ? null : () => seek(r.i)} active={r.i === at} />
+                <Row key={k} {...r} onClick={r.go || (r.i == null ? null : () => seek(r.i))} active={r.i === at} />
               ))}
             </div>
             {rows.length > SHOWN && <p className="mt-1.5 text-xs text-muted-foreground">and {n(rows.length - SHOWN)} more</p>}

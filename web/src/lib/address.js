@@ -5,7 +5,7 @@
 // The latest request is left out: a link without one follows a running conversation.
 const VIEWS = ['composition', 'compare', 'problems', 'requests', 'setup', 'agents'];
 
-export function toAddress({ traffic, folder, id, tab, at, last, base, problem }) {
+export function toAddress({ traffic, folder, id, tab, at, last, base, problem, agent }) {
   if (traffic) return 'traffic';
   if (folder) return `folder=${encodeURIComponent(folder)}`;
   if (!id) return '';
@@ -13,6 +13,7 @@ export function toAddress({ traffic, folder, id, tab, at, last, base, problem })
   if (at != null && at !== last) parts.push(`request=${at + 1}`);
   if (tab === 'compare' && base != null) parts.push(`from=${base + 1}`);
   if (tab === 'problems' && problem) parts.push(`problem=${problem}`);
+  if (tab === 'agents' && agent) parts.push(`agent=${agent.split('/')[1]}`);
   return parts.join('&');
 }
 
@@ -30,8 +31,11 @@ export function fromAddress(hash) {
   if (first.startsWith('folder=')) return { folder: decode(first.slice(7)) };
   const q = new URLSearchParams(rest.join('&'));
   const view = q.get('view');
+  const id = decode(first);
+  const agent = q.get('agent');
   return {
-    id: decode(first),
+    id,
+    agent: agent && `${id}/${agent}`,
     tab: VIEWS.includes(view) ? view : null,
     at: position(q.get('request')),
     base: position(q.get('from')),

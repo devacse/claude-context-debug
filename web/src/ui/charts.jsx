@@ -179,7 +179,7 @@ const Frame = ({ width, L, R, max, Y, count }) =>
   ));
 
 // What the context held at every request, with a mark wherever the cache was lost. Click or drag to move.
-function Fade({ places, X, from, to, top, height }) {
+function Fade({ places, calm, X, from, to, top, height }) {
   const wide = places.map(([a, b]) => [Math.max(from, X(a) - 7), Math.min(to, X(b) + 7)]); // a single request would be too thin to see
   const gaps = [];
   let x = from;
@@ -193,12 +193,19 @@ function Fade({ places, X, from, to, top, height }) {
         <rect key={a} x={a} y={top} width={b - a} height={height} className="fill-background" opacity={0.75} />
       ))}
       {wide.map(([a, b]) => (
-        <rect key={a} x={a} y={top} width={b - a} height={height} className="fill-danger/10 stroke-danger/50" />
+        <rect
+          key={a}
+          x={a}
+          y={top}
+          width={b - a}
+          height={height}
+          className={calm ? 'fill-brand/10 stroke-brand/60' : 'fill-danger/10 stroke-danger/50'}
+        />
       ))}
     </>
   );
 }
-// "spot" keeps one part bright and fades the rest: { places: [[first, last]] } or { layer }.
+// "spot" keeps one part bright and fades the rest: { places: [[first, last]] } or { layer }. "calm" places are not a problem.
 export function Timeline({ width, height: H, points, names, events, at, base, spot, onPick }) {
   const tip = useTip();
   const [over, setOver] = useState(null);
@@ -240,7 +247,7 @@ export function Timeline({ width, height: H, points, names, events, at, base, sp
       <>
         <Frame width={width} L={L} R={R} max={top} Y={Y} count={3} />
         {layers}
-        {spot?.places && <Fade places={spot.places} X={X} from={L} to={width - R} top={T} height={H - B - T} />}
+        {spot?.places && <Fade places={spot.places} calm={spot.calm} X={X} from={L} to={width - R} top={T} height={H - B - T} />}
         <text x={L - 8} y={H - 8} textAnchor="end" className="fill-muted-foreground text-xs">
           Processed
         </text>

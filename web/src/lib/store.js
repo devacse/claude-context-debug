@@ -2,6 +2,8 @@
 import { useSyncExternalStore } from 'react';
 import { fromAddress, toAddress } from './address.js';
 import { keyOf, same } from './format.js';
+import { markOf } from './problems.js';
+import { editMap, suggestions } from './trim.js';
 
 const blank = () => ({
   data: null,
@@ -9,6 +11,11 @@ const blank = () => ({
   view: null,
   focus: null,
   edits: new Map(),
+  undone: null,
+  saving: null,
+  done: {},
+  agents: null,
+  agent: null,
   base: null,
   problem: null,
   cmp: null,
@@ -75,7 +82,7 @@ export function go(hash) {
   else if (to.folder) openFolder(to.folder);
   else if (to.id && to.id !== S.id) open(to.id, to);
   else if (to.id) {
-    set({ base: to.base, problem: to.problem });
+    set({ base: to.base, problem: to.problem, agent: to.agent });
     if (S.folder || (to.tab && to.tab !== S.tab)) show(to.tab || S.tab);
     seek(to.at ?? Infinity);
   }
@@ -108,9 +115,7 @@ export async function refreshSessions() {
   if (S.id && was && was !== info.usage.state) await load();
 }
 let events;
-export async function open(id, { tab, at = null, base = null, problem = null } = {}) {
-  if (S.edits.size && id !== S.id)
-    return set({ finder: false, error: 'Create the copy or discard your changes before you open another conversation.' });
+export async function open(id, { tab, at = null, base = null, problem = null, agent = null } = {}) {
   set({
     ...blank(),
     id,
@@ -121,6 +126,7 @@ export async function open(id, { tab, at = null, base = null, problem = null } =
     at,
     base,
     problem,
+    agent,
   });
   events?.close();
   await load();
@@ -139,7 +145,10 @@ export async function load() {
     const last = S.data ? S.data.profile.points.length - 1 : null;
     const follow = S.at == null || S.at === last; // stay on the latest request of a running session
     const end = Math.max(0, d.profile.points.length - 1);
-    set({ data: d, loadError: null, at: follow ? end : S.at });
+    // What was saved is read once: after that this page knows it best.
+    const notes = S.data ? {} : { edits: editMap(d.notes.edits), done: d.notes.done };
+    set({ data: d, loadError: null, at: follow ? end : S.at, ...notes });
+    if (S.tab === 'agents') loadAgents();
     if (follow || !S.view) await seek(S.at, true);
   } catch (e) {
     if (S.id === id) set({ loadError: e.message });
@@ -190,6 +199,7 @@ export const setBase = (base) => {
 };
 export function show(tab) {
   set({ folder: null, page: null, tab, focus: tab === 'composition' ? S.focus : { type: 'request' } });
+  if (tab === 'agents') loadAgents();
   if (tab === 'compare') {
     set({ cmp: null });
     loadCompare();
@@ -201,52 +211,81 @@ export const look = (i) => {
 };
 export const isNew = (view, i) => view?.kept != null && i.msg >= view.kept;
 export const editable = (i) => [i, ...(S.view?.context?.items || []), ...(S.data?.context.items || [])].find((x) => x.edit && same(x, i));
+
+// Every change is saved at once, one after the other, so there is nothing to confirm and nothing to lose.
+let saves = Promise.resolve();
+function save(patch) {
+  const { id } = S;
+  set({ ...patch, saving: 'busy', error: null });
+  const { edits, done } = S;
+  const mine = (saves = saves.then(async () => {
+    let saving = null;
+    try {
+      await post('/api/notes', { id, edits: [...edits.values()], done });
+    } catch (e) {
+      saving = e.message;
+    }
+    if (S.id === id && mine === saves) set({ saving });
+  }));
+}
+export const saveAgain = () => save({});
+const edit = (edits) => save({ edits, undone: null });
 export function stage(i, action, text) {
-  const edits = new Map(S.edits);
-  edits.set(keyOf(i), { ...i.edit, action, text, tokens: i.tokens });
-  set({ edits, error: null });
+  edit(new Map(S.edits).set(keyOf(i), { ...i.edit, action, text }));
 }
 export function toggle(i) {
   if (!S.edits.has(keyOf(i))) return stage(i, 'remove');
   const edits = new Map(S.edits);
   edits.delete(keyOf(i));
-  set({ edits });
+  edit(edits);
 }
 export function toggleAll(items, off) {
   const edits = new Map(S.edits);
   for (const i of items)
     if (off) edits.delete(keyOf(i));
-    else if (!edits.has(keyOf(i))) edits.set(keyOf(i), { ...i.edit, action: 'remove', tokens: i.tokens });
-  set({ edits, error: null });
+    else if (!edits.has(keyOf(i))) edits.set(keyOf(i), { ...i.edit, action: 'remove' });
+  edit(edits);
 }
-export async function showRemovable() {
-  const d = S.data;
-  await seek(d.profile.points.length - 1);
-  set({
-    tab: 'composition',
-    part: null,
-    find: '',
-    newOnly: false,
-    sort: 'size',
-    only: new Set(
-      d.findings.list
-        .flatMap((g) => g.items)
-        .map((i) => d.context.items[i])
-        .filter((i) => i.edit)
-        .map(keyOf),
-    ),
-  });
+export const undoAll = () => save({ edits: new Map(), undone: S.edits, only: null });
+export const redoAll = () => save({ edits: S.undone, undone: null });
+
+const showOnly = (only) => set({ tab: 'composition', part: null, find: '', newOnly: false, sort: 'size', only });
+export async function showRemovable(group) {
+  await seek(S.data.profile.points.length - 1);
+  const list = suggestions(S.data, S.edits).filter((g) => !group || g.title === group);
+  showOnly({ name: group || 'Suggestions', keys: new Set(list.flatMap((g) => g.items).map(keyOf)) });
 }
-export async function createCopy() {
+export const showEdited = () => showOnly({ name: 'Removed or changed', keys: new Set(S.edits.keys()) });
+
+export function finishProblem(p, on) {
+  const { [p.id]: was, ...done } = S.done;
+  save({ done: on ? { ...done, [p.id]: markOf(p) } : done, problem: p.id });
+}
+
+// A file to continue from, always made from what is saved now.
+export async function continueTrimmed() {
+  const { id } = S;
+  await saves;
+  if (S.saving) return;
   try {
-    const r = await post('/api/edit', {
-      id: S.id,
-      edits: [...S.edits.values()].map(({ refs, block, action, text }) => ({ refs, block, action, text })),
-    });
-    set({ edits: new Map(), error: null, focus: { type: 'done', r } });
+    const r = await post('/api/copy', { id });
+    if (S.id === id) set({ focus: { type: 'copy', r } });
   } catch (e) {
-    set({ error: `Could not create the copy: ${e.message}` });
+    if (S.id === id) set({ error: `Could not make the smaller version: ${e.message}` });
   }
+}
+
+let reading = 0;
+export async function loadAgents() {
+  const { id } = S;
+  const ticket = ++reading;
+  let agents;
+  try {
+    agents = { list: id.includes('/') ? [] : await api('/api/agents', { id }) };
+  } catch (e) {
+    agents = { error: e.message };
+  }
+  if (S.id === id && ticket === reading) set({ agents });
 }
 export const toggleNav = () => {
   localStorage.setItem('nav', S.nav ? 'off' : 'on');
@@ -267,7 +306,6 @@ export const setOrder = (order, turned = false) => {
 export const TRAFFIC = '~traffic';
 let watching = 0;
 export async function openTraffic() {
-  if (S.edits.size) return set({ error: 'Create the copy or discard your changes before you leave this conversation.' });
   if (S.folder !== TRAFFIC) set({ folder: TRAFFIC, page: null, change: null, finder: false });
   const mine = ++watching;
   while (S.folder === TRAFFIC && mine === watching) {
@@ -302,7 +340,6 @@ export function runCapture(action) {
 
 // The project page of one folder. While the first scan is still running the server has nothing to show, so ask again.
 export async function openFolder(folder) {
-  if (S.edits.size) return set({ error: 'Create the copy or discard your changes before you leave this conversation.' });
   if (S.folder !== folder) set({ folder, page: null, change: null, cuts: null, finder: false });
   try {
     const page = await api('/api/project', { id: folder });

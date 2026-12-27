@@ -19,12 +19,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/cn.js';
-import { CAUSES, compact, keyOf, many, n, pct, usd, when } from '@/lib/format.js';
+import { CAUSES, compact, many, n, pct, usd, when } from '@/lib/format.js';
 import { onKey, SHORTCUTS } from '@/lib/keys.js';
-import { currentProblem, placesOf } from '@/lib/problems.js';
+import { currentProblem, placesOf, problemsOf } from '@/lib/problems.js';
 import {
   baseOf,
-  createCopy,
   get,
   go,
   nextMark,
@@ -43,13 +42,14 @@ import {
 import { Badge, Button, Dot, Empty, Hint, Kbd, Popover, Tab, Tabs, TabsList, TooltipProvider } from '@/ui';
 import { Meter, Timeline, useSize } from '@/ui/charts.jsx';
 import { Split } from '@/ui/split.jsx';
+import Agents, { currentAgent } from '@/views/Agents.jsx';
 import Compare from '@/views/Compare.jsx';
 import Composition from '@/views/Composition.jsx';
 import Everywhere from '@/views/Everywhere.jsx';
 import Inspector from '@/views/Inspector.jsx';
 import Problems from '@/views/Problems.jsx';
 import Project from '@/views/Project.jsx';
-import { Agents, Requests } from '@/views/Requests.jsx';
+import Requests from '@/views/Requests.jsx';
 import Setup from '@/views/Setup.jsx';
 import Sidebar, { Finder, Live } from '@/views/Sidebar.jsx';
 import Traffic from '@/views/Traffic.jsx';
@@ -67,21 +67,22 @@ function useWide() {
 const VIEWS = {
   composition: ['Composition', LayoutDashboard, Composition],
   compare: ['Compare', GitCompare, Compare],
-  problems: ['Problems', CircleAlert, Problems, (d) => d.problems.filter((p) => !p.normal).length],
+  problems: ['Problems', CircleAlert, Problems, (S) => problemsOf(S).open.length],
   requests: ['Requests', List, Requests],
   setup: ['Setup', SlidersHorizontal, Setup],
-  agents: ['Agents', Bot, Agents, (d) => d.subagents.length],
+  agents: ['Agents', Bot, Agents, (S) => S.data.agents],
 };
 function Views({ rail }) {
-  const d = useS((s) => s.data);
+  const S = useS((s) => s);
+  const d = S.data;
   const tab = useS((s) => (s.folder ? '' : s.tab)); // no view is active while a folder's page is open
   return (
     <Tabs value={tab} onValueChange={show} orientation={rail ? 'vertical' : 'horizontal'}>
       <TabsList aria-label="Views" className={rail ? 'flex-col' : 'overflow-x-auto p-1'}>
         {Object.entries(VIEWS)
-          .filter(([k]) => k !== 'agents' || d?.subagents.length > 0)
+          .filter(([k]) => k !== 'agents' || d?.agents > 0)
           .map(([k, [name, icon, , count]]) => (
-            <Tab key={k} value={k} icon={icon} rail={rail} disabled={!d} count={(d && count?.(d)) || null}>
+            <Tab key={k} value={k} icon={icon} rail={rail} disabled={!d} count={(d && count?.(S)) || null}>
               {name}
             </Tab>
           ))}
@@ -123,6 +124,7 @@ function Header() {
   const s = sessions.find((x) => x.id === id?.split('/')[0]);
   const listed = info?.projects?.find((p) => p.id === folder);
   const here = d?.folder || s?.folder;
+  const agent = d?.agent;
   return (
     <header className="flex h-11 shrink-0 items-center gap-2 max-lg:px-1">
       <Hint text="Show or hide conversations (B)">
@@ -151,8 +153,19 @@ function Header() {
         </div>
       ) : (
         <div className="min-w-0">
-          <h1 className="truncate text-base leading-5 font-semibold">{d?.title || s?.title || id || 'Context debugger'}</h1>
+          <h1 className="truncate text-base leading-5 font-semibold">
+            {(agent ? agent.name || agent.type || 'Agent' : d?.title || s?.title) || id || 'Context debugger'}
+          </h1>
           <p className="flex gap-2 truncate text-xs leading-4 text-muted-foreground">
+            {id?.includes('/') && (
+              <button
+                type="button"
+                onClick={() => open(id.split('/')[0], { tab: 'agents', agent: id })}
+                className="truncate rounded-sm font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                ← An agent of “{s?.title || 'its conversation'}”
+              </button>
+            )}
             {s?.live && <Live />}
             {here ? (
               <Hint text="Open this folder’s page: what it cost and what loads there">
@@ -323,15 +336,19 @@ function Stats() {
   );
 }
 function Track() {
-  const { data: d, at, tab, base, problem } = useS((s) => s);
+  const S = useS((s) => s);
+  const { data: d, at, tab, base } = S;
+  const problem = tab === 'problems' ? currentProblem(S)?.id : null;
+  const started = tab === 'agents' ? currentAgent(S)?.at : null;
   const { points, events } = d.profile;
-  // On the Problems page only the part that the chosen problem is about stays bright.
+  // Problems and Agents keep only the part bright that the chosen one is about.
   const spot = useMemo(() => {
-    const p = tab === 'problems' && currentProblem(d, problem);
+    if (started != null) return { places: [[started, started]], calm: true };
+    const p = d.problems.find((x) => x.id === problem);
     if (!p) return null;
     const places = placesOf(d, p);
     return p.id === 'startup' ? { layer: 0 } : places.length ? { places } : null;
-  }, [d, tab, problem]);
+  }, [d, problem, started]);
   const [ref, size] = useSize();
   const marks = useMemo(() => events.map((e) => ({ ...e, title: CAUSES[e.cause] })), [events]);
   const used = useMemo(() => new Set(points.flatMap((p) => (p.parts || []).flatMap((v, k) => (v ? [k] : [])))), [points]);
@@ -388,59 +405,18 @@ function Track() {
     </section>
   );
 }
-function EditBar() {
-  const { edits, data: d, error } = useS((s) => s);
-  const [busy, setBusy] = useState(false);
-  const list = [...edits.values()];
-  if (!list.length && !error) return null;
-  const items = d?.context.items || [];
-  const saved = list.reduce((a, e) => a + Math.max(0, e.tokens - Math.round((e.text?.length || 25) / 2.5)), 0);
-  const first = items.findIndex((i) => i.edit && edits.has(keyOf(i)));
-  const after = items.slice(Math.max(0, first)).reduce((a, i) => a + i.tokens, 0) - saved;
-  const ratio = d?.findings.readRatio;
+function ErrorBar() {
+  const error = useS((s) => s.error);
+  if (!error) return null;
   return (
     <div
-      role="status"
-      className="rise fixed bottom-5 left-1/2 z-30 flex max-w-[94vw] -translate-x-1/2 items-center gap-4 rounded-xl border bg-background py-2 pr-2 pl-4 shadow-xl max-lg:flex-wrap"
+      role="alert"
+      className="rise fixed bottom-5 left-1/2 z-30 flex max-w-[94vw] -translate-x-1/2 items-center gap-4 rounded-xl border bg-background py-2 pr-2 pl-4 shadow-xl"
     >
-      <div>
-        {list.length > 0 && (
-          <>
-            <b className="font-semibold">
-              {many(list.length, 'change')}, about {n(saved)} tokens saved
-            </b>
-            {saved > 0 && !error && (
-              <p className="text-xs leading-4 text-muted-foreground">
-                Pays back after {many(Math.ceil((after * (2 - ratio)) / (saved * ratio)), 'request')} while the cache is warm, or right away
-                after a long break
-              </p>
-            )}
-          </>
-        )}
-        {error && <p className="text-danger">{error}</p>}
-      </div>
-      {list.length > 0 ? (
-        <span className="ml-auto flex gap-1.5">
-          <Button variant="ghost" onClick={() => set({ edits: new Map(), error: null })}>
-            Discard
-          </Button>
-          <Button
-            variant="primary"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await createCopy();
-              setBusy(false);
-            }}
-          >
-            Create edited copy
-          </Button>
-        </span>
-      ) : (
-        <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => set({ error: null })}>
-          <X />
-        </Button>
-      )}
+      <p className="text-danger">{error}</p>
+      <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => set({ error: null })}>
+        <X />
+      </Button>
     </div>
   );
 }
@@ -448,15 +424,12 @@ function Work() {
   const d = useS((s) => s.data);
   const tab = useS((s) => s.tab);
   const wide = useWide();
-  const editing = useS((s) => s.edits.size > 0);
   const [name, , View] = VIEWS[tab] || VIEWS.composition;
-  const framed = ['composition', 'requests', 'agents'].includes(tab);
+  const framed = ['composition', 'requests'].includes(tab);
   const main = (
     <div className={cn('flex h-full min-w-0 flex-col', framed && 'panel')} key={`${d.id}${tab}`}>
-      {['requests', 'agents'].includes(tab) && (
-        <h2 className="flex h-11 shrink-0 items-center border-b px-4 text-sm font-semibold max-lg:hidden">{name}</h2>
-      )}
-      <div className={cn('min-h-0 flex-1', editing && 'pb-20')}>
+      {tab === 'requests' && <h2 className="flex h-11 shrink-0 items-center border-b px-4 text-sm font-semibold max-lg:hidden">{name}</h2>}
+      <div className="min-h-0 flex-1">
         <View />
       </div>
     </div>
@@ -595,7 +568,7 @@ export default function App() {
         )}
       </div>
       <Finder />
-      <EditBar />
+      <ErrorBar />
     </TooltipProvider>
   );
 }

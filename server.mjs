@@ -14,10 +14,11 @@ import { Capture } from './lib/capture.mjs';
 import { apply, undo } from './lib/changes.mjs';
 import { demoDisk, HOME as DEMO_HOME, writeDemo } from './lib/demo.mjs';
 import { compare, lineDiff, setupText } from './lib/diff.mjs';
-import { writeCopy } from './lib/edit.mjs';
 import { stepsFor } from './lib/fix.mjs';
 import { fileFor, plan, preview, proposal } from './lib/plan.mjs';
 import { costliest, diagnose, PARTS, profile } from './lib/profile.mjs';
+import { agentFiles, agentMeta, agentsOf } from './lib/agents.mjs';
+import { readNotes, saveNotes, trimmedCopy } from './lib/notes.mjs';
 import { ALL, everywherePage, itemsFor, projectList, projectPage } from './lib/project.mjs';
 import { Session, skillLines } from './lib/session.mjs';
 import { change } from './lib/settings.mjs';
@@ -49,6 +50,7 @@ const ROOT = path.join(CONFIG, 'projects');
 fs.mkdirSync(HOME, { recursive: true, mode: 0o700 });
 if (flags.demo) writeDemo(DATA);
 const EDITS = path.join(DATA, 'edited');
+const NOTES = path.join(DATA, 'notes');
 const TRIM = path.join(DATA, 'trimmed-settings.json');
 const DAYS = 30;
 const capture = new Capture({ settings: path.join(CONFIG, 'settings.json'), store: DATA });
@@ -200,32 +202,6 @@ async function load(id) {
   return s;
 }
 
-async function subagents(id) {
-  const file = await locate(id);
-  if (!file || id.includes('/')) return [];
-  const dir = path.join(file.slice(0, -6), 'subagents');
-  const names = await fs.promises.readdir(dir).catch(() => []);
-  return Promise.all(
-    names
-      .filter((n) => n.endsWith('.jsonl'))
-      .map(async (n) => {
-        const base = n.slice(0, -6);
-        const meta = await fs.promises
-          .readFile(path.join(dir, base + '.meta.json'), 'utf8')
-          .then(JSON.parse)
-          .catch(() => ({}));
-        const st = await fs.promises.stat(path.join(dir, n));
-        return {
-          id: `${id}/${base}`,
-          type: meta.agentType || 'agent',
-          name: meta.description || meta.name || base,
-          size: st.size,
-          mtime: st.mtimeMs,
-        };
-      }),
-  ).then((l) => l.sort((a, b) => b.mtime - a.mtime));
-}
-
 const routes = {
   '/api/sessions': async () => ({
     sessions: (await listSessions()).map((s) => ({ ...s, tokens: usage.spent?.[s.id] })),
@@ -246,6 +222,8 @@ const routes = {
     const start = startOf(s, q.get('id'));
     const mainAt = new Map(prof.points.map((p, i) => [p.id, i]));
     const outcomes = s.outcomes();
+    const notes = await readNotes(NOTES, q.get('id'));
+    const isAgent = q.get('id').includes('/');
     return {
       id: q.get('id'),
       folder: known.get(q.get('id').split('/')[0]).project,
@@ -284,7 +262,9 @@ const routes = {
         output: r.usage?.output,
         ...outcomes.get(r.id),
       })),
-      subagents: await subagents(q.get('id')),
+      agents: isAgent ? 0 : (await agentFiles(s.file)).length,
+      agent: isAgent ? await agentMeta(s.file).then((m) => ({ name: m.description || m.name, type: m.agentType })) : null,
+      notes: { edits: notes.edits.filter((e) => validRefs(s, e.refs)), done: notes.done },
     };
   },
   '/api/project': async (q) => {
@@ -330,6 +310,15 @@ const routes = {
     const [a, b] = await Promise.all(['a', 'b'].map((k) => setupText(s, q.get(k), q.get('name'))));
     return a == null || b == null ? null : { lines: lineDiff(a, b).slice(0, 2000) };
   },
+  '/api/agents': async (q) => {
+    const s = await load(q.get('id'));
+    if (!s || q.get('id').includes('/')) return null;
+    return agentsOf(
+      q.get('id'),
+      s.file,
+      profile(s).points.map((p) => p.time),
+    );
+  },
   '/api/item': async (q) => {
     const s = await load(q.get('id'));
     if (!s) return null;
@@ -366,13 +355,16 @@ const routes = {
 };
 
 const actions = {
-  '/api/edit': async ({ id, edits }) => {
+  '/api/notes': async ({ id, edits, done }) => {
     const s = await load(id);
     if (!s) return null;
-    if (!Array.isArray(edits) || edits.some((e) => !Number.isSafeInteger(e.block) || e.block < 0 || !validRefs(s, e.refs)))
-      throw new Error('Bad edit list');
-    const done = await writeCopy(s, edits, EDITS);
-    return { ...done, cwd: s.meta.cwd };
+    if (Array.isArray(edits) && edits.some((e) => !validRefs(s, e?.refs || []))) throw new Error('Bad edit list');
+    return saveNotes(NOTES, id, { edits, done });
+  },
+  '/api/copy': async ({ id }) => {
+    const s = await load(id);
+    if (!s) return null;
+    return { ...(await trimmedCopy(NOTES, EDITS, id, s.file)), cwd: s.meta.cwd };
   },
   // Switches live capture on or off, or deletes what it saved.
   '/api/capture': async ({ action }) => {

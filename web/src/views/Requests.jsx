@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { cn } from '@/lib/cn.js';
 import { brief, CAUSES, clock, delta, n, pct, usd } from '@/lib/format.js';
 import { keys } from '@/lib/keys.js';
-import { open, seek, set, useS } from '@/lib/store.js';
+import { seek, set, useS } from '@/lib/store.js';
 import { Badge } from '@/ui';
 
 const GRID = 'grid grid-cols-[36px_40px_minmax(0,1fr)_60px_52px_72px_48px] items-center gap-3 px-4';
@@ -25,7 +25,7 @@ function Outcome({ r }) {
     </span>
   );
 }
-export function Requests() {
+export default function Requests() {
   const d = useS((s) => s.data);
   const at = useS((s) => s.at);
   const { points, events } = d.profile;
@@ -113,27 +113,6 @@ export function Requests() {
           })}
         </div>
       </div>
-    </div>
-  );
-}
-export function Agents() {
-  const list = useS((s) => s.data.subagents);
-  return (
-    <div className="h-full overflow-y-auto">
-      {list.map((a) => (
-        <button
-          key={a.id}
-          type="button"
-          onClick={() => open(a.id)}
-          className="flex w-full items-center gap-4 border-b px-4 py-2.5 text-left outline-none hover:bg-canvas focus-visible:bg-brand-soft"
-        >
-          <span className="min-w-0">
-            <span className="block truncate font-medium">{a.name}</span>
-            {a.type && <span className="block truncate text-xs text-muted-foreground">{a.type}</span>}
-          </span>
-          <span className="ml-auto shrink-0 text-muted-foreground">{n(a.size / 1024)} KB</span>
-        </button>
-      ))}
     </div>
   );
 }

@@ -192,9 +192,16 @@ export const ADVICE = {
     note: `${again(p)} The records do not show why.`,
     fix: 'Pick a request below and compare it with the one before.',
   }),
-  removable: (p) => ({
-    title: `${compact(p.tokens)} tokens in the context now could go`,
-    note: 'They are repeated, outdated, failed, or large and old. Simple rules found them, so check before you remove.',
-    fix: 'Remove them in a copy of the conversation.',
-  }),
+  removable: (p) =>
+    p.fixed
+      ? {
+          title: 'Unneeded items removed',
+          note: `${many(p.removed, 'suggestion')} dealt with. Nothing else stands out.`,
+          fix: 'Continue from the smaller version to use it. You can put items back in Composition.',
+        }
+      : {
+          title: `${compact(p.tokens)} tokens in the context now could go`,
+          note: `They are repeated, outdated, failed, or large and old. Simple rules found them, so check before you remove.${p.removed ? ` You already removed ${n(p.removed)}.` : ''}`,
+          fix: 'Look through them and remove what you do not need. Each removal is saved at once and can be undone.',
+        },
 };

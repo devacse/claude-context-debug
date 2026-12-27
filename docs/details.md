@@ -16,12 +16,13 @@ Pick a request on the timeline, and every view follows it.
 | **Timeline** (top) | The context by type at every request. Red marks are lost caches, grey marks are compactions. Drag to move through the session |
 | **Composition** | Everything in the selected request as blocks sized by tokens, with the full list underneath. A green line marks what that request added |
 | **Compare** | What changed between two requests, and where the cache had to stop |
-| **Problems** | What went wrong, costliest first. Pick one to see what it is, exactly where it happened and how to fix it; the timeline fades everything else. Costs that need no fix, such as compactions, are listed separately |
+| **Problems** | What went wrong, costliest first. Pick one to see what it is, exactly where it happened and how to fix it; the timeline fades everything else. Mark one as done to take it off the list, or reopen it; it comes back by itself when it happens again. Costs that need no fix, such as compactions, are listed separately |
+| **Agents** | The helpers Claude started: what each was asked, its last message, its model, cost and size, and after which request it started. Open one to see everything it did |
 | **Requests** | Every recorded request under the message it answers: what Claude did, its size, cost and share read from cache. Click one for the full response and JSON |
 | **Setup** | What loads before any work, and exactly which items you could leave out |
 | **Details** (right) | The selected request or item in full, and why the cache was lost |
 
-The address in your browser names the conversation, the view and the selected request or problem, so you can bookmark it, reload, and use Back and Forward. A link without a request opens the latest one.
+The address in your browser names the conversation, the view and the selected request, problem or agent, so you can bookmark it, reload, and use Back and Forward. A link without a request opens the latest one.
 
 Drag the handles between panels to resize them. Sizes are kept between visits. Double-click a handle to reset it.
 
@@ -102,7 +103,7 @@ Requests from before the start are not included, nor are HTTP headers and Claude
 
 ## Change the context
 
-**Edit a session.** Tick items to remove, or open one to change its text. The tool writes an edited copy to `~/.claude-context-debug/edited` and gives you the command to resume it. Your original session is only read, never changed.
+**Remove or change items.** Tick items in Composition, or open one to change its text. Every change is saved at once and is still there after a reload; you can put items back one by one or all together. Removed items are no longer suggested. **Continue from this version** makes a smaller file in `~/.claude-context-debug/edited` from what is saved and gives you the command to resume it. Asking again gives the same file until something changed. Your original session is only read, never changed, and a window that has it open keeps the full context.
 
 > **Experimental.** This depends on Claude Code's internal session format. In a small test with version 2.1.358 (`claude -p --resume`), one file result was removed and another was changed. The resumed copy no longer knew the removed text, answered with the changed text, and its context was about 14,400 tokens smaller. Long sessions have not been tested. Claude may lose earlier hidden reasoning, because that reasoning is tied to the original text.
 

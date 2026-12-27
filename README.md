@@ -30,7 +30,7 @@ Open http://127.0.0.1:4477. To look around with made-up conversations first:
 | Keep a skill only in the projects it is for | **All folders** |
 | Shorten a `CLAUDE.md` file | The folder's page, under its instruction files |
 | See full requests and responses as they happen | **Live capture** |
-| Remove or change something in a conversation | **Composition**, then resume the edited copy (experimental) |
+| Remove or change something in a conversation | **Composition**: changes save by themselves, then continue from the smaller version (experimental) |
 
 ## Stop loading skills where you don't use them
 
