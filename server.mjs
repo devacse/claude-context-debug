@@ -41,7 +41,8 @@ const DATA = flags.demo ? path.join(HOME, 'demo') : HOME;
 const disk = flags.demo ? demoDisk(DATA) : (p) => p;
 const USER = flags.demo ? DEMO_HOME : os.homedir();
 // Claude Code's own folder, as sessions name it and as it is on this computer.
-const CONFIG_SHOWN = flags.demo ? `${DEMO_HOME}/.claude` : process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const REAL_CONFIG = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const CONFIG_SHOWN = flags.demo ? `${DEMO_HOME}/.claude` : REAL_CONFIG;
 const CONFIG = disk(CONFIG_SHOWN);
 const ROOT = path.join(CONFIG, 'projects');
 // What is kept here can hold whole conversations, so on a shared computer only this user may open the folder.
@@ -51,6 +52,9 @@ const EDITS = path.join(DATA, 'edited');
 const TRIM = path.join(DATA, 'trimmed-settings.json');
 const DAYS = 30;
 const capture = new Capture({ settings: path.join(CONFIG, 'settings.json'), store: DATA });
+// Capture of the real conversations. A demo only looks at it, to say when it was left on.
+const realCapture = flags.demo ? new Capture({ settings: path.join(REAL_CONFIG, 'settings.json'), store: HOME }) : capture;
+let leftOn = false; // it was on when this tool started, so the last run did not end properly
 
 const known = new Map(); // id -> { file, mtime, size, project, parent }
 const heads = new Map(); // id -> cached title
@@ -231,6 +235,7 @@ const routes = {
     root: ROOT,
     demo: !!flags.demo,
     capturing: await capture.isOn(),
+    leftOn: leftOn && (await realCapture.isOn()),
   }),
   '/api/session': async (q) => {
     const s = await load(q.get('id'));
@@ -371,6 +376,7 @@ const actions = {
   '/api/capture': async ({ action }) => {
     if (!['start', 'stop', 'clear'].includes(action)) return null;
     await capture[action]();
+    if (!flags.demo) leftOn = false;
     return captured();
   },
   // A settings file for one trial session with "claude --settings". It goes to this tool's own folder.
@@ -504,6 +510,22 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Context debugger: http://127.0.0.1:${PORT}`);
   runUsageScan();
   const later = (f) => f.call(capture).catch(console.error);
-  later(capture.finish);
+  later(async () => {
+    await capture.finish();
+    leftOn = await realCapture.isOn();
+    if (leftOn) console.warn(`Live capture is still on: Claude Code is saving your conversations to ${realCapture.dir}`);
+  });
   setInterval(() => later(capture.guard), 5000);
 });
+
+// Closing this tool ends live capture too. A second Ctrl+C does not wait for the clean-up.
+let closing = false;
+async function close() {
+  if (closing) process.exit(1);
+  closing = true;
+  await capture
+    .close(() => console.log('Stopping live capture. This takes a few seconds; press Ctrl+C again to quit now.'))
+    .catch((e) => console.error(`Could not stop live capture: ${e.message}`));
+  process.exit(0);
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, close);

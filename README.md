@@ -56,7 +56,7 @@ Claude reads the unchanged start of a conversation from a cache, which costs far
 
 ## Watch live traffic
 
-Press **Live capture**, then **Start capture**. Every request and response is saved in full and listed as it arrives, also from conversations that are already running. It covers all your Claude Code conversations and goes on until you press **Stop**, so remember to stop it.
+Press **Live capture**, then **Start capture**. Every request and response is saved in full and listed as it arrives, also from conversations that are already running. It covers all your Claude Code conversations and goes on until you press **Stop** or close the tool with `Ctrl+C`. Closing the browser tab does not end it.
 
 ## Your data
 

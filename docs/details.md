@@ -96,7 +96,7 @@ Session files leave out parts of what was sent. **Live capture**, at the top rig
 
 Claude Code does the saving itself, through its own `OTEL_LOG_RAW_API_BODIES` setting, so there is still no proxy. Start adds that one line to `~/.claude/settings.json`. Stop sets it to `"0"`, because running sessions do not notice a line that is only taken out, and removes it 10 seconds later. In a test with Claude Code 2.1.358 and a local stand-in for the API, a running session was captured from its next request on, was no longer captured after Stop, and the settings file ended up as it was before.
 
-Requests from before the start are not included, nor are HTTP headers and Claude's hidden reasoning. A request that got no answer is saved but not listed. The files hold whole conversations and add up fast: capture stops by itself at 2 GB while this tool is running, and **Delete saved** removes them. If you close the tool while capturing, Claude Code goes on saving until you open it again and press Stop.
+Requests from before the start are not included, nor are HTTP headers and Claude's hidden reasoning. A request that got no answer is saved but not listed. The files hold whole conversations and add up fast: capture stops by itself at 2 GB while this tool is running, and **Delete saved** removes them. Closing the tool with `Ctrl+C` stops capture too. It then waits 10 seconds for running sessions to notice; press `Ctrl+C` again to quit at once, and the next start takes the line out. If the tool is killed or crashes, Claude Code goes on saving, and the next start says so at the top of the page, also with `--demo`.
 
 ## Change the context
 

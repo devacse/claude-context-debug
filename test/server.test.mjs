@@ -38,14 +38,45 @@ const call = (method, url, { headers = {}, body } = {}) =>
 const own = () => ({ origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' });
 const post = (url, body, headers = own()) => call('POST', url, { headers, body });
 
-test.before(async () => {
-  port = await new Promise((resolve) => {
+const SERVER = fileURLToPath(new URL('../server.mjs', import.meta.url));
+const freePort = () =>
+  new Promise((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => {
       const p = s.address().port;
       s.close(() => resolve(p));
     });
   });
-  server = spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url)), '--demo', '--port', String(port)], {
+// A second server of its own, for as long as "use" runs.
+async function withServer(args, env, use) {
+  const at = await freePort();
+  const child = spawn(process.execPath, [SERVER, ...args, '--port', String(at)], {
+    env: { ...process.env, CONTEXT_DEBUG_DATA: data, ...env },
+    stdio: 'ignore',
+  });
+  const base = `http://127.0.0.1:${at}`;
+  const get = async () => (await fetch(`${base}/api/sessions`)).json();
+  const send = (action) =>
+    fetch(`${base}/api/capture`, {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ action }),
+    });
+  try {
+    for (let i = 0; ; i++) {
+      if (await get().catch(() => null)) break;
+      if (i > 100) throw new Error('The server did not start');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await new Promise((r) => setTimeout(r, 200)); // it looks at the settings right after it starts
+    return await use(get, () => send('stop'), child, send);
+  } finally {
+    child.kill('SIGKILL');
+  }
+}
+
+test.before(async () => {
+  port = await freePort();
+  server = spawn(process.execPath, [SERVER, '--demo', '--port', String(port)], {
     env: { ...process.env, CONTEXT_DEBUG_DATA: data },
     stdio: 'ignore',
   });
@@ -196,3 +227,39 @@ test('an address cannot lead to other files', async () => {
   assert.deepEqual((await call('GET', '/api/project?id=../..')).json, { empty: true });
   assert.equal((await call('GET', '/api/sessions', { headers: { host: 'evil.example' } })).status, 403);
 });
+
+test('a capture that was left on is reported, also by a demo, and a demo does not touch it', async () => {
+  const config = path.join(temp, 'real');
+  const settings = path.join(config, 'settings.json');
+  fs.mkdirSync(config, { recursive: true });
+  const text = JSON.stringify({ env: { OTEL_LOG_RAW_API_BODIES: `file:${path.join(data, 'raw').replaceAll('\\', '/')}` } });
+  fs.writeFileSync(settings, text);
+  const leftOn = await withServer(['--demo'], { CLAUDE_CONFIG_DIR: config }, async (get) => (await get()).leftOn);
+  assert.equal(leftOn, true);
+  assert.equal(fs.readFileSync(settings, 'utf8'), text);
+  const real = await withServer([], { CLAUDE_CONFIG_DIR: config }, async (get, stop) => {
+    const before = (await get()).leftOn;
+    await stop();
+    return [before, (await get()).leftOn];
+  });
+  assert.deepEqual(real, [true, false]);
+});
+test(
+  'Ctrl+C ends a running capture',
+  { skip: process.platform === 'win32' && 'Windows cannot send a signal to another process' },
+  async () => {
+    const config = path.join(temp, 'signal');
+    fs.mkdirSync(config, { recursive: true });
+    const value = () => JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8')).env?.OTEL_LOG_RAW_API_BODIES;
+    await withServer([], { CLAUDE_CONFIG_DIR: config }, async (get, stop, child, send) => {
+      await send('start');
+      assert.match(value(), /^file:/);
+      child.kill('SIGINT');
+      for (let i = 0; i < 50 && value() !== '0'; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.equal(value(), '0');
+      const gone = new Promise((r) => child.once('exit', r));
+      child.kill('SIGINT'); // the second one does not wait
+      await gone;
+    });
+  },
+);

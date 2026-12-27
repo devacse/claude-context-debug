@@ -100,6 +100,20 @@ test('a file name in the index cannot lead out of the folder', async () => {
   fs.appendFileSync(path.join(c.dir, 'index.jsonl'), `${JSON.stringify(line)}\n`);
   assert.equal(await c.bodies('x'), null);
 });
+test('closing the tool stops capture and cleans up the settings', async () => {
+  const { c, text } = setup('{}', { grace: 20 });
+  await c.start();
+  let seen = null;
+  await c.close(() => {
+    seen = valueIn(text());
+  });
+  assert.deepEqual([seen, JSON.parse(text())], ['0', {}]); // "0" is there before the wait
+});
+test('closing the tool does nothing when capture is off', async () => {
+  const { c, text } = setup('{"theme":"light"}');
+  await c.close(() => assert.fail('nothing to wait for'));
+  assert.equal(text(), '{"theme":"light"}');
+});
 test('clear deletes the saved files and nothing else', async () => {
   const { c } = setup('{}');
   await c.start();

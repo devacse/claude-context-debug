@@ -32,6 +32,7 @@ import {
   seek,
   set,
   show,
+  stopLeftOn,
   toggleNav,
   TRAFFIC,
   useS,
@@ -177,6 +178,26 @@ function Header() {
         <Kbd className="max-lg:hidden">Ctrl K</Kbd>
       </Button>
     </header>
+  );
+}
+// Capture that outlived the last run. A demo never changes real files, so there it only says what to do.
+function LeftOn() {
+  const { info } = useS((s) => s);
+  const [kept, setKept] = useState(false);
+  if (!info?.leftOn || kept) return null;
+  return (
+    <div role="alert" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-warning-soft px-4 py-2.5 text-warning">
+      <TriangleAlert className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1 basis-72">
+        <b className="font-semibold">Live capture was left on.</b> Claude Code is still saving your {info.demo && 'real '}conversations in
+        full.
+        {info.demo && ' To stop it, close this demo, run the tool without --demo and press Stop.'}
+      </p>
+      {!info.demo && <Button onClick={stopLeftOn}>Stop capture</Button>}
+      <Button variant="ghost" onClick={() => setKept(true)}>
+        {info.demo ? 'Dismiss' : 'Keep it on'}
+      </Button>
+    </div>
   );
 }
 const PartBar = ({ parts }) => {
@@ -483,6 +504,7 @@ export default function App() {
   const main = (
     <main className="flex h-full min-w-0 flex-1 flex-col gap-2 max-lg:h-auto">
       <Header />
+      <LeftOn />
       {folder === TRAFFIC ? (
         <Traffic />
       ) : folder === '*' ? (

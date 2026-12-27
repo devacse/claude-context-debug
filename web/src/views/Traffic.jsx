@@ -28,7 +28,7 @@ function Control({ t }) {
           </h2>
           <p className="mt-1 text-soft">
             {t.on
-              ? `Every Claude Code conversation you run on this computer is saved in full${t.since ? ` since ${when(t.since)}` : ''}, also ones that were already running. It goes on until you press Stop, even when this page is closed.`
+              ? `Every Claude Code conversation you run on this computer is saved in full${t.since ? ` since ${when(t.since)}` : ''}, also ones that were already running. It goes on until you press Stop or close the tool with Ctrl+C. Closing this page does not end it.`
               : 'Capture saves the complete body of every request and its response, from all your Claude Code conversations, running ones too. Nothing needs a restart. Requests sent before you start are not included.'}
           </p>
         </div>

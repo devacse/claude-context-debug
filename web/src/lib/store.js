@@ -238,6 +238,15 @@ async function capture(ask) {
   // An answer that was overtaken by a click on Start or Stop is out of date.
   if (S.folder === TRAFFIC && S.page === was) set({ page, info: { ...S.info, capturing: page.on ?? S.info?.capturing } });
 }
+// Stops a capture that an earlier run left on, from the warning on any page.
+export async function stopLeftOn() {
+  try {
+    await post('/api/capture', { action: 'stop' });
+    await refreshSessions();
+  } catch (e) {
+    set({ error: `Could not stop live capture: ${e.message}` });
+  }
+}
 export function runCapture(action) {
   set({ page: { ...S.page, busy: true, error: null } });
   return capture(() => post('/api/capture', { action }));
