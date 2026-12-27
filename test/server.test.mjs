@@ -9,7 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The real server, on made-up data in a temporary folder.
-const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxsrv-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxsrv-'));
+const data = path.join(temp, 'data'); // made by the server
 const files = path.join(data, 'demo', 'files');
 let server;
 let port;
@@ -57,7 +58,7 @@ test.before(async () => {
 });
 test.after(() => {
   server?.kill();
-  fs.rmSync(data, { recursive: true, force: true });
+  fs.rmSync(temp, { recursive: true, force: true });
 });
 
 const change = { project: '-work-shop', change: { kind: 'settings', items: ['tool:Workflow'] } };
@@ -180,4 +181,18 @@ test('live capture is switched on and off through the settings, only from this p
   assert.equal((await call('GET', '/api/sessions')).json.capturing, true);
   assert.equal((await post('/api/capture', { action: 'stop' })).json.on, false);
   assert.equal((await call('GET', '/api/captured?request=none')).status, 404);
+});
+
+test(
+  'only the user can open the folder with saved conversations',
+  { skip: process.platform === 'win32' && 'Windows has no such modes' },
+  () => {
+    assert.equal(fs.statSync(data).mode & 0o777, 0o700);
+  },
+);
+test('an address cannot lead to other files', async () => {
+  for (const url of ['/api/session?id=../../../x', '/api/captured?request=../../x', '/assets/..%2f..%2fserver.mjs'])
+    assert.equal((await call('GET', url)).status, 404, url);
+  assert.deepEqual((await call('GET', '/api/project?id=../..')).json, { empty: true });
+  assert.equal((await call('GET', '/api/sessions', { headers: { host: 'evil.example' } })).status, 403);
 });

@@ -44,6 +44,8 @@ const USER = flags.demo ? DEMO_HOME : os.homedir();
 const CONFIG_SHOWN = flags.demo ? `${DEMO_HOME}/.claude` : process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const CONFIG = disk(CONFIG_SHOWN);
 const ROOT = path.join(CONFIG, 'projects');
+// What is kept here can hold whole conversations, so on a shared computer only this user may open the folder.
+fs.mkdirSync(HOME, { recursive: true, mode: 0o700 });
 if (flags.demo) writeDemo(DATA);
 const EDITS = path.join(DATA, 'edited');
 const TRIM = path.join(DATA, 'trimmed-settings.json');
