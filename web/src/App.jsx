@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   List,
   PanelLeft,
+  Radio,
   Search,
   SkipBack,
   SkipForward,
@@ -19,7 +20,22 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { CAUSES, cn, compact, keyOf, many, n, pct, usd, when } from '@/lib/format.js';
 import { onKey, SHORTCUTS } from '@/lib/keys.js';
-import { baseOf, createCopy, get, nextMark, open, openFolder, refreshSessions, seek, set, show, toggleNav, useS } from '@/lib/store.js';
+import {
+  baseOf,
+  createCopy,
+  get,
+  nextMark,
+  open,
+  openFolder,
+  openTraffic,
+  refreshSessions,
+  seek,
+  set,
+  show,
+  toggleNav,
+  TRAFFIC,
+  useS,
+} from '@/lib/store.js';
 import { Badge, Button, Dot, Empty, Hint, Kbd, Popover, Tab, Tabs, TabsList, TooltipProvider } from '@/ui';
 import { Meter, Timeline, useSize } from '@/ui/charts.jsx';
 import { Split } from '@/ui/split.jsx';
@@ -32,6 +48,7 @@ import Project from '@/views/Project.jsx';
 import { Agents, Requests } from '@/views/Requests.jsx';
 import Setup from '@/views/Setup.jsx';
 import Sidebar, { Finder, Live } from '@/views/Sidebar.jsx';
+import Traffic from '@/views/Traffic.jsx';
 
 function useWide() {
   const [wide, setWide] = useState(() => matchMedia('(min-width:1024px)').matches);
@@ -109,7 +126,12 @@ function Header() {
           <PanelLeft className="!size-4" />
         </Button>
       </Hint>
-      {folder === '*' ? (
+      {folder === TRAFFIC ? (
+        <div className="min-w-0">
+          <h1 className="truncate text-base leading-5 font-semibold">Live capture</h1>
+          <p className="truncate text-xs leading-4 text-muted-foreground">Every request to Claude and its response, in full</p>
+        </div>
+      ) : folder === '*' ? (
         <div className="min-w-0">
           <h1 className="truncate text-base leading-5 font-semibold">All folders</h1>
           <p className="truncate text-xs leading-4 text-muted-foreground">
@@ -145,7 +167,11 @@ function Header() {
         </div>
       )}
       {info?.demo && <Badge tone="brand">Demo data</Badge>}
-      <Button className="ml-auto" aria-label="Open conversation" onClick={() => set({ finder: true })}>
+      <Button className="ml-auto" aria-label={info?.capturing ? 'Capturing traffic' : 'Live capture'} onClick={openTraffic}>
+        {info?.capturing ? <span className="size-2 animate-pulse rounded-full bg-danger motion-reduce:animate-none" /> : <Radio />}
+        <span className="max-lg:hidden">{info?.capturing ? 'Capturing' : 'Live capture'}</span>
+      </Button>
+      <Button aria-label="Open conversation" onClick={() => set({ finder: true })}>
         <Search />
         <span className="max-lg:hidden">Open conversation</span>
         <Kbd className="max-lg:hidden">Ctrl K</Kbd>
@@ -444,6 +470,7 @@ export default function App() {
     refreshSessions()
       .then(() => {
         const start = decodeURIComponent(location.hash.slice(1)) || get().sessions[0]?.id;
+        if (start === 'traffic') return openTraffic();
         return start?.startsWith('folder=') ? openFolder(start.slice(7)) : start && open(start);
       })
       .catch((e) => set({ loadError: e.message }));
@@ -456,7 +483,9 @@ export default function App() {
   const main = (
     <main className="flex h-full min-w-0 flex-1 flex-col gap-2 max-lg:h-auto">
       <Header />
-      {folder === '*' ? (
+      {folder === TRAFFIC ? (
+        <Traffic />
+      ) : folder === '*' ? (
         <Everywhere />
       ) : folder ? (
         <Project />

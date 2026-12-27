@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { capped, contextView, findings, loadout } from './lib/analyze.mjs';
+import { Capture } from './lib/capture.mjs';
 import { apply, undo } from './lib/changes.mjs';
 import { demoDisk, HOME as DEMO_HOME, writeDemo } from './lib/demo.mjs';
 import { compare, lineDiff, setupText } from './lib/diff.mjs';
@@ -44,10 +45,10 @@ const CONFIG_SHOWN = flags.demo ? `${DEMO_HOME}/.claude` : process.env.CLAUDE_CO
 const CONFIG = disk(CONFIG_SHOWN);
 const ROOT = path.join(CONFIG, 'projects');
 if (flags.demo) writeDemo(DATA);
-const RAW = path.join(DATA, 'raw');
 const EDITS = path.join(DATA, 'edited');
 const TRIM = path.join(DATA, 'trimmed-settings.json');
 const DAYS = 30;
+const capture = new Capture({ settings: path.join(CONFIG, 'settings.json'), store: DATA });
 
 const known = new Map(); // id -> { file, mtime, size, project, parent }
 const heads = new Map(); // id -> cached title
@@ -219,27 +220,6 @@ async function subagents(id) {
   ).then((l) => l.sort((a, b) => b.mtime - a.mtime));
 }
 
-let rawCache = { stamp: '', map: new Map() };
-async function rawIndex() {
-  const file = path.join(RAW, 'index.jsonl');
-  const st = await fs.promises.stat(file).catch(() => null);
-  if (!st) return new Map();
-  const stamp = `${st.size}:${st.mtimeMs}`;
-  if (rawCache.stamp !== stamp) {
-    const map = new Map();
-    for (const l of (await fs.promises.readFile(file, 'utf8')).split('\n')) {
-      try {
-        const o = JSON.parse(l);
-        map.set(o.request_id, o);
-      } catch {
-        /* blank or partial line */
-      }
-    }
-    rawCache = { stamp, map };
-  }
-  return rawCache.map;
-}
-
 const routes = {
   '/api/sessions': async () => ({
     sessions: (await listSessions()).map((s) => ({ ...s, tokens: usage.spent?.[s.id] })),
@@ -248,9 +228,7 @@ const routes = {
     projects: usage.list || [],
     root: ROOT,
     demo: !!flags.demo,
-    windows: process.platform === 'win32',
-    rawDir: RAW,
-    rawOn: fs.existsSync(path.join(RAW, 'index.jsonl')),
+    capturing: await capture.isOn(),
   }),
   '/api/session': async (q) => {
     const s = await load(q.get('id'));
@@ -259,7 +237,6 @@ const routes = {
     const view = contextView(s, undefined, prof.carry);
     const found = findings(s, view);
     const start = startOf(s, q.get('id'));
-    const raw = await rawIndex();
     const mainAt = new Map(prof.points.map((p, i) => [p.id, i]));
     return {
       id: q.get('id'),
@@ -297,7 +274,6 @@ const routes = {
         stop: r.stop,
         total: r.usage?.total,
         output: r.usage?.output,
-        raw: raw.has(r.requestId) || undefined,
       })),
       subagents: await subagents(q.get('id')),
     };
@@ -360,22 +336,14 @@ const routes = {
     }
     return { content };
   },
+  '/api/capture': () => captured(),
+  '/api/captured': (q) => capture.bodies(q.get('request')),
   '/api/request': async (q) => {
     const s = await load(q.get('id'));
     const r = s?.requestById.get(q.get('request'));
     if (!r) return null;
-    const entry = (await rawIndex()).get(r.requestId);
-    if (entry) {
-      const saved = async (name) => {
-        const p = path.resolve(RAW, path.basename(name || ''));
-        return JSON.parse(await fs.promises.readFile(p, 'utf8'));
-      };
-      try {
-        return { source: 'raw traffic', request: await saved(entry.request_file), response: await saved(entry.response_file) };
-      } catch {
-        /* fall back to the session file */
-      }
-    }
+    const full = await capture.bodies(r.requestId);
+    if (full) return { source: 'raw traffic', ...full };
     const read = async (refs) => (await Promise.all(refs.map((x) => s.read(x)))).map((o) => o.message);
     const sent = [];
     for (const h of r.tail) sent.push(...(s.hashes.has(h) ? await read(s.hashes.get(h).refs) : [{ unresolved: h }]));
@@ -396,6 +364,12 @@ const actions = {
       throw new Error('Bad edit list');
     const done = await writeCopy(s, edits, EDITS);
     return { ...done, cwd: s.meta.cwd };
+  },
+  // Switches live capture on or off, or deletes what it saved.
+  '/api/capture': async ({ action }) => {
+    if (!['start', 'stop', 'clear'].includes(action)) return null;
+    await capture[action]();
+    return captured();
   },
   // A settings file for one trial session with "claude --settings". It goes to this tool's own folder.
   '/api/trim': async ({ id, items }) => {
@@ -436,6 +410,7 @@ const actions = {
     return { file: f.name, sections: proposal(f, await tighten(f.sections.map((s) => f.text.slice(s.from, s.end)))) };
   },
 };
+const captured = async () => ({ ...(await capture.status()), settings: `${CONFIG_SHOWN.replaceAll('\\', '/')}/settings.json` });
 // What loaded at a session's start, judged against what its folder really used.
 function startOf(s, id) {
   const start = loadout(s);
@@ -526,4 +501,7 @@ server.on('error', (e) => {
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Context debugger: http://127.0.0.1:${PORT}`);
   runUsageScan();
+  const later = (f) => f.call(capture).catch(console.error);
+  later(capture.finish);
+  setInterval(() => later(capture.guard), 5000);
 });

@@ -171,3 +171,13 @@ test('the trial settings file goes to the tool’s own folder', async () => {
     cut.length > 5 && cut.every((s) => s.after.length === 200 && s.after.endsWith('…') && s.before.startsWith(s.after.slice(0, -1))),
   );
 });
+
+test('live capture is switched on and off through the settings, only from this page', async () => {
+  assert.equal((await post('/api/capture', { action: 'start' }, { ...own(), origin: 'http://evil.example' })).status, 403);
+  assert.equal((await post('/api/capture', { action: 'constructor' })).status, 404);
+  assert.equal((await call('GET', '/api/capture')).json.on, false);
+  assert.equal((await post('/api/capture', { action: 'start' })).json.on, true);
+  assert.equal((await call('GET', '/api/sessions')).json.capturing, true);
+  assert.equal((await post('/api/capture', { action: 'stop' })).json.on, false);
+  assert.equal((await call('GET', '/api/captured?request=none')).status, 404);
+});

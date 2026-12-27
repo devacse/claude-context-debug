@@ -113,6 +113,14 @@ Every fix is shown as a diff first, with a copy kept and Undo. For these files U
 
 **Ask Claude for a tighter version** is optional and runs only when you click it. It says first that it sends that one file to Claude through the `claude` program on your computer and uses your plan. It runs in safe mode without tools and saves no conversation. The answer comes back section by section as a diff that you accept or reject. Next to what Claude says it removed or joined, the tool lists every old line it cannot find in the new text, so no rule is dropped unseen.
 
+## Capture live traffic
+
+Session files leave out parts of what was sent. **Live capture**, at the top right, saves the complete body of every request and response and lists them as they arrive. It covers all your Claude Code conversations, also ones that are already running. Press **Start capture** to begin and **Stop** to end it.
+
+Claude Code does the saving itself, through its own `OTEL_LOG_RAW_API_BODIES` setting, so there is still no proxy. Start adds that one line to `~/.claude/settings.json`. Stop sets it to `"0"`, because running sessions do not notice a line that is only taken out, and removes it 10 seconds later. In a test with Claude Code 2.1.358 and a local stand-in for the API, a running session was captured from its next request on, was no longer captured after Stop, and the settings file ended up as it was before.
+
+Requests from before the start are not included, nor are HTTP headers and Claude's hidden reasoning. A request that got no answer is saved but not listed. The files hold whole conversations and add up fast: capture stops by itself at 2 GB while this tool is running, and **Delete saved** removes them. If you close the tool while capturing, Claude Code goes on saving until you open it again and press Stop.
+
 ## Change the context
 
 **Edit a session.** Tick items to remove, or open one to change its text. The tool writes an edited copy to `~/.claude-context-debug/edited` and gives you the command to resume it. Your original session is only read, never changed.
@@ -139,7 +147,7 @@ Claude Code's session format is internal and can change in any update, and so ca
 
 ## Privacy
 
-Sessions can contain secrets. The server listens on 127.0.0.1 only and refuses requests from other websites. Session files are only read. The only files it changes outside its own folder are the ones you approve on a folder's page, after seeing the exact change: that folder's `.claude/settings.local.json` or `.claude/settings.json`, `CLAUDE.md` or `CLAUDE.local.md` files that load there, which can include `~/.claude/CLAUDE.md`, and, from the All folders page, your own `~/.claude/settings.json`. A change request never carries a path; the server works the file out from the folder. To judge where items come from it reads, but never changes, Claude Code's settings, its list of installed plugins and `.claude.json`.
+Sessions can contain secrets. The server listens on 127.0.0.1 only and refuses requests from other websites. Session files are only read. The only files it changes outside its own folder are the ones you approve on a folder's page, after seeing the exact change: that folder's `.claude/settings.local.json` or `.claude/settings.json`, `CLAUDE.md` or `CLAUDE.local.md` files that load there, which can include `~/.claude/CLAUDE.md`, and your own `~/.claude/settings.json`, from the All folders page and for live capture. A change request never carries a path; the server works the file out from the folder. To judge where items come from it reads, but never changes, Claude Code's settings, its list of installed plugins and `.claude.json`.
 
 Its own files are in `~/.claude-context-debug`: a usage cache, edited copies, the trim file, the record of changes with a copy of each file from before, and any raw captures. Edited copies, file copies and raw captures can contain your text, so delete them when you are done. Nothing is sent anywhere, except one instruction file to Claude when you click *Ask Claude for a tighter version*. Use `--demo` for screenshots and bug reports: its folders are made up and live inside the demo data, so nothing you try there touches a real file.
 
@@ -167,6 +175,7 @@ Running the tool and `npm test` need no packages. To change the page, run `npm i
 - `lib/sources.mjs` finds where a skill, agent, server or plugin comes from
 - `lib/diff.mjs` compares two requests
 - `lib/edit.mjs` writes edited copies
+- `lib/capture.mjs` switches live capture on and off and reads what was saved
 - `web/` is the page: React, Tailwind CSS and Radix in the style of shadcn/ui
 - `public/` is the built page. Do not edit it by hand
 

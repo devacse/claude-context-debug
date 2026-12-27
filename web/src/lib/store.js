@@ -19,7 +19,7 @@ const blank = () => ({
   find: '',
   newOnly: false,
 });
-// "folder" is the project page that is open instead of a conversation; "change" is a file change waiting for approval.
+// "folder" is the page that is open instead of a conversation: a project, "*" for all of them, or TRAFFIC for live capture; "change" is a file change waiting for approval.
 let S = {
   info: null,
   sessions: [],
@@ -213,6 +213,35 @@ export const setOrder = (order, turned = false) => {
   localStorage.setItem('turned', turned ? 'yes' : 'no');
   set({ order, turned });
 };
+
+// The live capture page. While it is open it asks for what is new.
+export const TRAFFIC = '~traffic';
+let watching = 0;
+export async function openTraffic() {
+  if (S.edits.size) return set({ error: 'Create the copy or discard your changes before you leave this conversation.' });
+  if (S.folder !== TRAFFIC) set({ folder: TRAFFIC, page: null, change: null, finder: false });
+  location.hash = 'traffic';
+  const mine = ++watching;
+  while (S.folder === TRAFFIC && mine === watching) {
+    if (!S.page?.busy) await capture(() => api('/api/capture'));
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+async function capture(ask) {
+  const was = S.page;
+  let page;
+  try {
+    page = await ask();
+  } catch (e) {
+    page = { ...was, busy: false, error: e.message };
+  }
+  // An answer that was overtaken by a click on Start or Stop is out of date.
+  if (S.folder === TRAFFIC && S.page === was) set({ page, info: { ...S.info, capturing: page.on ?? S.info?.capturing } });
+}
+export function runCapture(action) {
+  set({ page: { ...S.page, busy: true, error: null } });
+  return capture(() => post('/api/capture', { action }));
+}
 
 // The project page of one folder. While the first scan is still running the server has nothing to show, so ask again.
 export async function openFolder(folder) {

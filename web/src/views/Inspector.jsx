@@ -4,8 +4,8 @@ import { CAUSES, cn, keyOf, labelOf, many, n, pct, slash, toolName, usd, verdict
 import { api, editable, set, show, stage, toggle, useS } from '@/lib/store.js';
 import { Badge, Button, Card, Code, Diff, Dot, Kbd, Segment } from '@/ui';
 
-const Head = ({ children }) => <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4 text-sm">{children}</header>;
-const Facts = ({ rows }) => (
+export const Head = ({ children }) => <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4 text-sm">{children}</header>;
+export const Facts = ({ rows }) => (
   <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border">
     {rows
       .filter(([, v]) => v != null)
@@ -22,7 +22,7 @@ const Facts = ({ rows }) => (
       ))}
   </dl>
 );
-const Text = ({ mono, className, ...p }) => (
+export const Text = ({ mono, className, ...p }) => (
   <div
     tabIndex={0}
     data-scroll
@@ -50,7 +50,7 @@ const Tool = ({ b }) => (
     </dl>
   </Card>
 );
-function Reply({ content }) {
+export function Reply({ content }) {
   const list = (content || []).filter((b) => b.type !== 'thinking' || b.thinking);
   if (!list.length) return <span className="text-muted-foreground">No response was recorded.</span>;
   return list.map((b, i) =>
@@ -131,9 +131,6 @@ function Request({ r, p, event }) {
               ['raw', 'Raw JSON'],
             ]}
           />
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => set({ focus: { type: 'capture' } })}>
-            Capture full traffic
-          </Button>
         </div>
       </div>
       <Text mono={mode === 'raw'} key={r.id}>
@@ -323,29 +320,6 @@ export default function Inspector() {
           <p className="text-muted-foreground">The copy is private data. Delete the file when you no longer need it.</p>
         </Body>
       );
-    if (f.type === 'capture') {
-      const dir = slash(info.rawDir);
-      const id = d.id.split('/')[0];
-      return (
-        <Body title="Capture full traffic">
-          <p>
-            Requests here are rebuilt from the session file, so past sessions work too. To also save every complete request and response
-            body, start or resume Claude with:
-          </p>
-          <Code>{`CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOG_RAW_API_BODIES="file:${dir}" claude --resume ${id}`}</Code>
-          {info.windows && (
-            <>
-              <p>That is for Git Bash. In PowerShell:</p>
-              <Code>{`$env:CLAUDE_CODE_ENABLE_TELEMETRY=1; $env:OTEL_LOG_RAW_API_BODIES="file:${dir}"; claude --resume ${id}`}</Code>
-            </>
-          )}
-          <p className="text-muted-foreground">
-            Bodies hold the whole conversation and stay on this computer until you delete them. HTTP headers and hidden reasoning are not
-            captured. This command has not been tested yet.
-          </p>
-        </Body>
-      );
-    }
     const r = f.type === 'call' ? f.r : d.requests.find((x) => x.main === at);
     if (!r)
       return (
